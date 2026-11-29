@@ -437,9 +437,11 @@ function resolveProductImage(p,ignoreRemote=false){
   if(value&&typeof value==="object")return first(value.src||value.url||value.image||value.thumbnail||value.full||value.large);
   return "";
  };
+ const name=normCatalogName(p?.name);
+ // Always use the local Instagram brand icon so a missing/broken supplier image cannot hide it.
+ if(/\\binstagram\\b/.test(name))return "./instagram.svg";
  const remote=first(p?.image)||first(p?.image_url)||first(p?.thumbnail)||first(p?.featured_image)||first(p?.images);
  if(remote&&!ignoreRemote)return remote;
- const name=normCatalogName(p?.name);
  const aliases=[
   [/\b(pubg|pubg mobile|bgmi)\b/,"pubg.png"],[/\bfree fire\b/,"freefire.png"],
   [/mobile legends|\bmlbb\b/,"mlbb.png"],[/\bimo\b/,"imo.png"],[/\bbigo\b/,"bigo.png"],
