@@ -677,6 +677,15 @@ function fetchJubalyProduct(id,force=false){
  jubalyDetailRequests.set(key,request);return request;
 }
 function applyJubalyProduct(product){
+ // Keep the customer's selected package when a background supplier refresh redraws the product.
+ const previous=jubalyChosen;
+ const variations=Array.isArray(product.variations)?product.variations:[];
+ if(previous){
+  const stableKey=v=>String(v.sku??v.variation_id??v.id??"");
+  const oldKey=stableKey(previous);
+  const oldLabel=String(previous.label||previous.name||"").trim();
+  jubalyChosen=(oldKey&&variations.find(v=>stableKey(v)===oldKey))||variations.find(v=>String(v.label||v.name||"").trim()===oldLabel)||null;
+ }
  jubalyCurrent=product;const fx=product.customer_fx;
  if(fx&&Number(fx.usd_to_inr)>0&&Number(fx.usd_to_bdt)>0){FX.USD=1/Number(fx.usd_to_inr);FX.BDT=Number(fx.usd_to_bdt)/Number(fx.usd_to_inr);}
  renderJubalyDetail();
