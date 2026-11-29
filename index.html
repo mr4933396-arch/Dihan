@@ -439,7 +439,7 @@ function resolveProductImage(p,ignoreRemote=false){
  };
  const name=normCatalogName(p?.name);
  // Always use the local Instagram brand icon so a missing/broken supplier image cannot hide it.
- if(/\\binstagram\\b/.test(name))return "./instagram.svg";
+ if(/\binstagram\b/.test(name))return "./instagram.svg";
  const remote=first(p?.image)||first(p?.image_url)||first(p?.thumbnail)||first(p?.featured_image)||first(p?.images);
  if(remote&&!ignoreRemote)return remote;
  const aliases=[
