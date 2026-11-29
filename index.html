@@ -516,9 +516,16 @@ function draw(){
    const rank=featured.findIndex(rx=>rx.test(name));
    return rank<0?10000:rank;
   };
-  const popular=entries.filter(entry=>featuredRank(entry)<6)
-   .sort((a,b)=>featuredRank(a)-featuredRank(b)||popularRank(a)-popularRank(b)||a.originalIndex-b.originalIndex)
-   .slice(0,6);
+  // Show exactly one product for each requested brand, in the requested order.
+  // Never let regional variants (for example multiple Free Fire country products)
+  // occupy several slots in the Popular Picks row.
+  const popular=[];
+  for(let rank=0;rank<6;rank++){
+   const match=entries
+    .filter(entry=>featuredRank(entry)===rank)
+    .sort((a,b)=>popularRank(a)-popularRank(b)||a.originalIndex-b.originalIndex)[0];
+   if(match)popular.push(match);
+  }
   if(popular.length){
    const section=document.createElement("section");section.className="catalog-section discovery-section";
    const heading=document.createElement("h3");heading.textContent="POPULAR PICKS / জনপ্রিয় প্রোডাক্ট";section.appendChild(heading);
