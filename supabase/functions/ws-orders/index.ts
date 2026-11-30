@@ -147,6 +147,7 @@ async function getUsdReferenceRates() {
 function supplierCostInr(cost: number, accountCurrency: string, jubalyUsdRate: unknown, fx: {usd_to_inr:number}) {
   const currency = String(accountCurrency || "").toUpperCase();
   if (!Number.isFinite(cost) || cost <= 0 || !Number.isFinite(fx.usd_to_inr) || fx.usd_to_inr <= 0) return null;
+  if (currency === "INR") return cost;
   if (currency === "USD") return cost * fx.usd_to_inr;
   if (currency === "BDT") {
     const bdtPerUsd = Number(jubalyUsdRate);
@@ -221,7 +222,7 @@ async function submitJubalyOrder(order: any) {
     const supplierInr = supplierCostInr(supplierCost, currency, me.usd_rate, referenceFx);
     if (supplierInr === null)
       throw new Error("Jubaly reseller price or wallet currency is unavailable");
-    const minRetailInr = Math.ceil(supplierInr * 1.15);
+    const minRetailInr = Math.ceil(supplierInr * 1.10);
     const paidInr = Number(order.amount_paise)/100;
     if (!Number.isFinite(paidInr) || paidInr < minRetailInr)
       throw new Error("Paid amount is below the current Jubaly cost plus safety margin; supplier order paused");
@@ -366,7 +367,7 @@ Deno.serve(async (req: Request) => {
         const supplierInr = supplierCostInr(supplierCost, accountCurrency, me.usd_rate, referenceFx);
         if (supplierInr === null)
           return response({ error: "Jubaly price or wallet currency could not be verified." }, 502);
-        const serverPrice = Math.ceil(supplierInr * 1.15);
+        const serverPrice = Math.ceil(supplierInr * 1.10);
         if (!Number.isFinite(amount) || Math.abs(amount-serverPrice)>1)
           return response({ error: "Jubaly package price changed. Refresh and try again." }, 409);
         amount = serverPrice;
@@ -416,7 +417,7 @@ Deno.serve(async (req: Request) => {
         return response({ error: "Your login session expired. Please log in again and submit the order." }, 401);
       }
       const insert = {
-        wallet_request_id: isWalletPayment ? String(b.wallet_request_id || "").slice(0, 80) : null,
+        wallet_checkout_key: isWalletPayment ? String(b.wallet_request_id || "").slice(0, 80) : null,
         user_id: customerId,
         product_key: String(b.product_key).slice(0, 50),
         product_name: String(b.product_name).slice(0, 120),
