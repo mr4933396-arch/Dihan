@@ -234,11 +234,6 @@ img,video,iframe{max-width:100%}
 </a>
 <div class="navright">
 <a class="wallet-nav" href="./my-account.html#wallet" aria-label="Wallet / ওয়ালেট" title="Open My Wallet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="15" rx="3"/><path d="M2.5 9h19M16 14h.01M6 5V3.5h13"/></svg><span>Wallet / ওয়ালেট</span></a>
-<div class="auth-nav" aria-label="Customer account">
-<a href="./login.html">Login</a>
-<a href="./register.html">Register</a>
-<a href="./my-account.html">My Account</a>
-</div>
 <select id="currency" class="select" aria-label="Choose currency">
 <option value="INR">INR ₹</option><option value="USD">USD $</option><option value="BDT">BDT ৳</option>
 </select>
@@ -250,6 +245,7 @@ img,video,iframe{max-width:100%}
 <a href="#faq">FAQs / প্রশ্নোত্তর</a>
 <a href="#support">Customer Support / সহায়তা</a>
 <a href="./my-account.html">My Account / আমার অ্যাকাউন্ট</a>
+<div id="customer-auth-menu" aria-live="polite"><a href="./login.html">Login / লগইন</a><a href="./register.html">Register / রেজিস্ট্রেশন</a></div>
 </div>
 </details>
 </div>
@@ -1058,5 +1054,6 @@ document.addEventListener("click",event=>{
 draw();
 loadJubalyCatalog();
 </script>
+<script type="module" src="./customer-nav-auth.js?v=1"></script>
 </body>
 </html>
