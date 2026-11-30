@@ -175,6 +175,24 @@ function findJubalyVariation(variations: any[], identifier: unknown) {
   ) ?? null;
 }
 
+function normalizeJubalyMetadata(productId: unknown, country: unknown, metadata: any) {
+  const normalized = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? { ...metadata } : {};
+  if (String(productId) === "176258") {
+    const selectedCountry = String(country || "").trim().toLowerCase();
+    const known = selectedCountry === "bangladesh" ? { iso: "BD", dial: "+880" } :
+      selectedCountry === "india" ? { iso: "IN", dial: "+91" } : null;
+    if (known) {
+      if (!/^[A-Za-z]{2}$/.test(String(normalized.mv_imo_country_iso || "").trim())) {
+        normalized.mv_imo_country_iso = known.iso;
+      }
+      if (!/^\+[0-9]{1,4}(-[0-9]{1,4})?$/.test(String(normalized.mv_imo_country_code || "").trim())) {
+        normalized.mv_imo_country_code = known.dial;
+      }
+    }
+  }
+  return normalized;
+}
+
 function validateJubalyMetadata(product: any, metadata: any): string | null {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return "Invalid customer details";
@@ -185,6 +203,15 @@ function validateJubalyMetadata(product: any, metadata: any): string | null {
     const value = metadata[key];
     const present = value !== undefined && value !== null && String(value).trim() !== "";
     if (field?.required !== false && !present) return "Missing required Jubaly field: " + key;
+    if (present && field?.pattern) {
+      try {
+        if (!new RegExp(String(field.pattern)).test(String(value))) {
+          return "Invalid Jubaly format for field: " + key;
+        }
+      } catch {
+        return "Jubaly field validation rule is invalid: " + key;
+      }
+    }
     if (present && String(field?.type || "").toLowerCase() === "select" && Array.isArray(field.options)) {
       const allowed = field.options.some((option: any) => {
         if (option && typeof option === "object") {
@@ -202,6 +229,8 @@ function validateJubalyMetadata(product: any, metadata: any): string | null {
 
 async function submitJubalyOrder(order: any) {
   if (!order.jubaly_product_id || !order.jubaly_variation_id || order.payment_status !== "paid" || order.jubaly_order_id) return order;
+  // Failed submissions are not retried automatically: an operator must review before another wallet debit. 
+  if (String(order.jubaly_order_status || "") === "submission_failed") return order;
   const clientNo = String(order.jubaly_client_order_no || ("ws-topup-" + order.id));
   if (!order.jubaly_client_order_no) order = await updateOrder(order.id,{jubaly_client_order_no:clientNo,jubaly_order_status:"submitting"});
   try {
@@ -230,9 +259,13 @@ async function submitJubalyOrder(order: any) {
     const paidInr = Number(order.amount_paise)/100;
     if (!Number.isFinite(paidInr) || paidInr < minRetailInr)
       throw new Error("Paid amount is below the current Jubaly cost plus safety margin; supplier order paused");
-    const metadata = order.jubaly_checkout_fields && typeof order.jubaly_checkout_fields === "object" ? order.jubaly_checkout_fields : {};
+    const rawMetadata = order.jubaly_checkout_fields && typeof order.jubaly_checkout_fields === "object" ? order.jubaly_checkout_fields : {};
+    const metadata = normalizeJubalyMetadata(order.jubaly_product_id, order.country, rawMetadata);
     const metadataError = validateJubalyMetadata(product, metadata);
     if (metadataError) throw new Error(metadataError);
+    if (JSON.stringify(metadata) !== JSON.stringify(rawMetadata)) {
+      order = await updateOrder(order.id, { jubaly_checkout_fields: metadata });
+    }
     const payload:any = {client_order_no:clientNo,product_id:Number(order.jubaly_product_id),variation_id:String(variation.variation_id ?? variation.id ?? order.jubaly_variation_id),quantity:1,type:"topup",metadata};
     if (variation.sku) { delete payload.product_id; delete payload.variation_id; payload.sku=String(variation.sku); }
     let result:any;
@@ -362,7 +395,8 @@ Deno.serve(async (req: Request) => {
         jubalyVariation = findJubalyVariation(variations, b.jubaly_variation_id);
         if (!jubalyVariation || isUnavailableJubalyVariation(jubalyVariation))
           return response({ error: "Selected Jubaly package is unavailable." }, 409);
-        const metadataError = validateJubalyMetadata(jubalyProduct, b.jubaly_checkout_fields ?? {});
+        const jubalyCheckoutFields = normalizeJubalyMetadata(b.jubaly_product_id, b.country, b.jubaly_checkout_fields ?? {});
+        const metadataError = validateJubalyMetadata(jubalyProduct, jubalyCheckoutFields);
         if (metadataError) return response({ error: metadataError }, 400);
         const me = await jubalyRequest("GET","/jubaly/v1/me");
         const accountCurrency = String(me.account_currency || me.currency || "").toUpperCase();
@@ -428,7 +462,7 @@ Deno.serve(async (req: Request) => {
         package_name: String(b.package_name).slice(0, 100),
         amount_paise: Math.round(amount * 100),
         account_label: String(b.account_label).slice(0, 80),
-        account_id: String(b.account_id).slice(0, 100),
+        account_id: String(isJubaly ? Object.values(normalizeJubalyMetadata(b.jubaly_product_id, b.country, b.jubaly_checkout_fields ?? {})).join(" | ") || b.account_id : b.account_id).slice(0, 100),
         country: String(b.country || "").slice(0, 80) || null,
         customer_name: String(b.customer_name || "").slice(0, 100),
         customer_phone: String(b.customer_phone || "").slice(0, 30),
@@ -444,7 +478,7 @@ Deno.serve(async (req: Request) => {
         manual_payment_submitted_at: (isBangladeshBkash || isUsdtTron) ? new Date().toISOString() : null,
         jubaly_product_id: isJubaly ? String(b.jubaly_product_id) : null,
         jubaly_variation_id: isJubaly ? String(b.jubaly_variation_id) : null,
-        jubaly_checkout_fields: isJubaly && b.jubaly_checkout_fields && typeof b.jubaly_checkout_fields === "object" ? b.jubaly_checkout_fields : null
+        jubaly_checkout_fields: isJubaly ? normalizeJubalyMetadata(b.jubaly_product_id, b.country, b.jubaly_checkout_fields ?? {}) : null
       };
       if (isWalletPayment) {
         if (!customerId) return response({ error: "Wallet দিয়ে অর্ডার করতে Login করতে হবে।" }, 401);
@@ -564,7 +598,7 @@ Deno.serve(async (req: Request) => {
       }
       const token = url.searchParams.get("ref") || url.pathname.split("/").filter(Boolean).pop();
       if (!token || !/^[a-f0-9]{36}$/.test(token)) return response({ error: "Order not found" }, 404);
-      const r = await fetch(`${baseUrl}/rest/v1/orders?select=id,product_name,package_name,amount_paise,payment_status,order_status,created_at,famgateway_order_id,famgateway_status,vertex_order_status,vertex_order_id,vertex_error,vertex_product_id,vertex_variation_id,vertex_client_ref,vertex_checkout_fields,jubaly_product_id,jubaly_variation_id,jubaly_client_order_no,jubaly_order_id,jubaly_order_status,jubaly_error,jubaly_checkout_fields&public_token=eq.${token}&limit=1`, {
+      const r = await fetch(`${baseUrl}/rest/v1/orders?select=id,product_name,package_name,amount_paise,payment_status,order_status,created_at,country,famgateway_order_id,famgateway_status,vertex_order_status,vertex_order_id,vertex_error,vertex_product_id,vertex_variation_id,vertex_client_ref,vertex_checkout_fields,jubaly_product_id,jubaly_variation_id,jubaly_client_order_no,jubaly_order_id,jubaly_order_status,jubaly_error,jubaly_checkout_fields&public_token=eq.${token}&limit=1`, {
         headers: dbHeaders()
       });
       const rows = await r.json().catch(() => null);
