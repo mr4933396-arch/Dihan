@@ -222,7 +222,11 @@ async function submitJubalyOrder(order: any) {
     const supplierInr = supplierCostInr(supplierCost, currency, me.usd_rate, referenceFx);
     if (supplierInr === null)
       throw new Error("Jubaly reseller price or wallet currency is unavailable");
-    const minRetailInr = Math.ceil(supplierInr * 1.10);
+    const isImoProduct = String(order.jubaly_product_id) === "176258" || /\bimo\b/i.test(String(order.product_name || ""));
+    const isChametProduct = /\bchamet\b/i.test(String(order.product_name || product.name || ""));
+    const legacyCreatedAt = Date.parse(String(order.created_at || ""));
+    const legacyPricing = Number.isFinite(legacyCreatedAt) && legacyCreatedAt < Date.parse("2026-11-30T16:58:45.000Z");
+    const minRetailInr = Math.ceil(supplierInr * (legacyPricing ? (isImoProduct ? 1.04 : isChametProduct ? 1.05 : 1.10) : 1.10));
     const paidInr = Number(order.amount_paise)/100;
     if (!Number.isFinite(paidInr) || paidInr < minRetailInr)
       throw new Error("Paid amount is below the current Jubaly cost plus safety margin; supplier order paused");
