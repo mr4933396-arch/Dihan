@@ -640,6 +640,28 @@ async function mergeImoSupplierPackages(product){
  product.imoSupplierRouting={method:"Jubaly only until Vertex API verification",margin:5};
  return product;
 }
+function mergeChametSupplierPackages(product){
+ if(String(product?.id)!=="1077201"&&!/\bchamet\b/i.test(String(product?.name||"")))return product;
+ // Enable Chamet through verified Jubaly packages only; Vertex checkout remains paused.
+ const available=(v)=>{
+  const price=Number(v.customer_price_inr),status=String(v.stock_status||v.status||"").toLowerCase().replace(/[\s-]+/g,"_");
+  const stock=v.stock_quantity??v.stock,qty=stock===null||stock===undefined||stock===""?null:Number(stock);
+  return Number.isFinite(price)&&price>0&&v.enabled!==false&&v.purchasable!==false&&v.in_stock!==false&&
+   !["outofstock","out_of_stock","sold_out","unavailable","disabled","inactive"].includes(status)&&
+   !(qty!==null&&Number.isFinite(qty)&&qty<=0&&v.in_stock!==true);
+ };
+ const amount=v=>{const m=String(v?.label||v?.name||"").match(/([0-9][0-9,]*)/);return m?Number(m[1].replace(/,/g,"")):Number.MAX_SAFE_INTEGER;};
+ product.variations=(Array.isArray(product.variations)?product.variations:[])
+  .filter(available)
+  .map(v=>({...v,_supplier:"jubaly"}))
+  .sort((a,b)=>amount(a)-amount(b));
+ product.chametSupplierRouting={method:"Jubaly only; Vertex automatic checkout paused pending full verification",margin:5};
+ return product;
+}
+async function mergeSupplierPackages(product){
+ const imo=await mergeImoSupplierPackages(product);
+ return mergeChametSupplierPackages(imo);
+}
 document.querySelectorAll(".chip").forEach(b=>b.addEventListener("click",()=>{
 document.querySelectorAll(".chip").forEach(z=>z.classList.remove("active"));
 b.classList.add("active");
@@ -732,7 +754,7 @@ function openJubalyProduct(id,displayImage="",forceRefresh=false){
  window.scrollTo(0,0);
  fetchJubalyProduct(key,forceRefresh).then(product=>{
   if(jubalyOpenedProductId!==key)return;
-  mergeImoSupplierPackages(product).then(merged=>{if(jubalyOpenedProductId===key)applyJubalyProduct(merged);}).catch(error=>{if(jubalyOpenedProductId===key)showJubalyLoadNotice("Vertex-এর ছোট IMO প্যাকেজ এখন যাচাই করা যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন। "+(error.message||""));});
+  mergeSupplierPackages(product).then(merged=>{if(jubalyOpenedProductId===key)applyJubalyProduct(merged);}).catch(error=>{if(jubalyOpenedProductId===key)showJubalyLoadNotice("Vertex-এর ছোট IMO প্যাকেজ এখন যাচাই করা যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন। "+(error.message||""));});
  }).catch(error=>{
   if(jubalyOpenedProductId!==key)return;
   const latest=jubalyDetailCache.get(key)||readSavedJubalyDetail(key);
