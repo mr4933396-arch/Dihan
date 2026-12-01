@@ -622,9 +622,9 @@ async function loadJubalyCatalog(){
 }
 
 function saleINR(v){const price=Number(v.customer_price_inr);return Number.isFinite(price)&&price>0?price:null;}
-function imoDiamondCount(v){const m=String(v?.label||v?.name||"").match(/([0-9][0-9,]*)\\s*diamonds?/i);return m?Number(m[1].replace(/,/g,"")):NaN;}
+function imoDiamondCount(v){const m=String(v?.label||v?.name||"").match(/([0-9][0-9,]*)\s*diamonds?/i);return m?Number(m[1].replace(/,/g,"")):NaN;}
 async function mergeImoSupplierPackages(product){
- if(String(product?.id)!=="176258"&&!/\\bimo\\b/i.test(String(product?.name||"")))return product;
+ if(String(product?.id)!=="176258"&&!/\bimo\b/i.test(String(product?.name||"")))return product;
  const response=await fetch(VERTEX_API+"?action=product&id=137",{cache:"no-store",signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch(_){throw new Error("Vertex returned invalid IMO package data.");}
  if(!response.ok||!data.ok||!data.data?.product)throw new Error(data.error||"Vertex IMO packages are temporarily unavailable.");
