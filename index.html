@@ -630,14 +630,27 @@ async function mergeImoSupplierPackages(product){
  if(!response.ok||!data.ok||!data.data?.product)throw new Error(data.error||"Vertex IMO packages are temporarily unavailable.");
  const vertex=data.data.product;
  if(String(vertex.id)!=="137"||!Array.isArray(vertex.variations))throw new Error("Vertex IMO product details could not be verified.");
- const vertexPackages=vertex.variations.filter(v=>{const n=imoDiamondCount(v);return Number.isFinite(n)&&n>=10&&n<1000&&Number(v.customer_price_inr)>0;})
-  .map(v=>({...v,variation_id:String(v.id),_supplier:"vertex"}));
+ const available=(v)=>{
+  const price=Number(v.customer_price_inr),status=String(v.stock_status||v.status||"").toLowerCase().replace(/[\s-]+/g,"_");
+  const stock=v.stock_quantity??v.stock,qty=stock===null||stock===undefined||stock===""?null:Number(stock);
+  return Number.isFinite(price)&&price>0&&v.enabled!==false&&v.purchasable!==false&&v.in_stock!==false&&
+   !["outofstock","out_of_stock","sold_out","unavailable","disabled","inactive"].includes(status)&&
+   !(qty!==null&&Number.isFinite(qty)&&qty<=0&&v.in_stock!==true);
+ };
+ const vertexPackages=vertex.variations.filter(v=>{const n=imoDiamondCount(v);return Number.isFinite(n)&&n>=10&&n<=20000&&available(v);})
+  .map(v=>({...v,variation_id:String(v.id??v.variation_id??""),_supplier:"vertex",_vertexProductId:"137"}));
  const jubalyPackages=(Array.isArray(product.variations)?product.variations:[])
-  .filter(v=>{const n=imoDiamondCount(v);return Number.isFinite(n)&&n>=1000&&n<=20000;})
+  .filter(v=>{const n=imoDiamondCount(v);return Number.isFinite(n)&&n>=10&&n<=20000&&available(v);})
   .map(v=>({...v,_supplier:"jubaly"}));
+ const byCount=new Map();
+ for(const v of [...vertexPackages,...jubalyPackages]){
+  const count=imoDiamondCount(v),current=byCount.get(count);
+  if(!current||Number(v.customer_price_inr)<Number(current.customer_price_inr)||
+    (Number(v.customer_price_inr)===Number(current.customer_price_inr)&&v._supplier==="jubaly"))byCount.set(count,v);
+ }
  product.vertexCheckoutFields=Array.isArray(vertex.checkout_fields)?vertex.checkout_fields:[];
- product.variations=[...vertexPackages,...jubalyPackages].sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
- product.imoSupplierRouting={vertex:"10-999",jubaly:"1000-20000",usdtInr:104,margin:10};
+ product.variations=[...byCount.values()].sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
+ product.imoSupplierRouting={method:"lowest verified supplier price per exact denomination",usdtInr:104,margin:5};
  return product;
 }
 document.querySelectorAll(".chip").forEach(b=>b.addEventListener("click",()=>{
@@ -829,7 +842,7 @@ function renderJubalyDetail(){
   const account=Object.values(values).join(" | ")||"No account details required";
   const isVertex=chosen._supplier==="vertex";
   const payload=isVertex
-   ? {product_key:"vertex:137",product_name:p.name,package_name:String(chosen.label||chosen.name||"Package"),amount:price,account_label:Object.keys(values).join(" / ")||"IMO Number",account_id:account,country:country,vertex_product_id:"137",vertex_variation_id:String(chosen.id||chosen.variation_id||""),vertex_checkout_fields:values}
+   ? {product_key:"vertex:"+String(chosen._vertexProductId||"137"),product_name:p.name,package_name:String(chosen.label||chosen.name||"Package"),amount:price,account_label:Object.keys(values).join(" / ")||"IMO Number",account_id:account,country:country,vertex_product_id:String(chosen._vertexProductId||"137"),vertex_variation_id:String(chosen.variation_id||chosen.id||""),vertex_checkout_fields:values}
    : {product_key:"jubaly:"+String(p.id),product_name:p.name,package_name:String(chosen.label||chosen.name||"Package"),amount:price,account_label:Object.keys(values).join(" / ")||"No account details",account_id:account,country:country,jubaly_product_id:String(p.id),jubaly_variation_id:String(chosen.sku||chosen.variation_id||chosen.id||""),jubaly_checkout_fields:values};
   if(paymentMethod)payload.payment_method=paymentMethod;
   if(paymentMethod==="wallet"&&requestId)payload.wallet_request_id=requestId;
