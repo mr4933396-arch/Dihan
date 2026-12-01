@@ -764,7 +764,7 @@ function renderJubalyDetail(){
  variations.forEach(v=>{
   const price=saleINR(v),rawStock=v.stock_quantity??v.stock,stock=Number(rawStock),b=document.createElement("button");
   b.type="button";b.className="pkg";
-  b.innerHTML='<strong>'+safeText(v.label||v.name||"Package")+'</strong><span>'+(price===null?"Price unavailable / দাম পাওয়া যায়নি":money(price))+'</span><small style="color:var(--muted)">Stock: '+(v.stock_quantity??v.stock??"Check at order")+'</small>';
+  b.innerHTML='<strong>'+safeText(v.label||v.name||"Package")+'</strong><span>'+(price===null?"Price unavailable / দাম পাওয়া যায়নি":money(price))+'</span>'+(v._supplier?'<small style="color:var(--cyan);font-weight:800">Supplier: '+(v._supplier==="vertex"?"Vertex":"Jubaly")+'</small>':'')+'<small style="color:var(--muted)">Stock: '+(v.stock_quantity??v.stock??"Check at order")+'</small>';
   const status=String(v.stock_status||"").trim().toLowerCase().replace(/[\s-]+/g,"_");
   const out=v.enabled===false||v.purchasable===false||v.in_stock===false||["outofstock","out_of_stock","sold_out","unavailable","not_available","disabled","inactive"].includes(status)||(rawStock!==null&&rawStock!==undefined&&rawStock!==""&&Number.isFinite(stock)&&stock<=0&&v.in_stock!==true);
   b.disabled=price===null||out;b.setAttribute("aria-pressed",String(chosen===v));if(chosen===v)b.classList.add("selected");
