@@ -228,6 +228,8 @@ function validateJubalyMetadata(product: any, metadata: any): string | null {
 }
 
 async function submitJubalyOrder(order: any) {
+  // Cancelled orders must never create a new supplier order, even if a payment is later verified.
+  if (String(order.order_status || "").toLowerCase() === "cancelled") return order;
   if (!order.jubaly_product_id || !order.jubaly_variation_id || order.payment_status !== "paid" || order.jubaly_order_id) return order;
   // Failed submissions are not retried automatically: an operator must review before another wallet debit. 
   if (String(order.jubaly_order_status || "") === "submission_failed") return order;
@@ -323,6 +325,8 @@ async function refreshJubalyOrder(order: any) {
   }
 }
 async function verifyFamGatewayOrder(order: any) {
+  // A cancelled local order is terminal: do not poll/verify payment or submit it to a supplier.
+  if (String(order.order_status || "").toLowerCase() === "cancelled") return order;
   if (order.payment_status === "paid") {
     if (order.jubaly_product_id) return order.jubaly_order_id ? await refreshJubalyOrder(order) : await submitJubalyOrder(order);
     // Legacy Vertex orders stay visible in history but are no longer sent to a supplier.
@@ -608,7 +612,7 @@ Deno.serve(async (req: Request) => {
       }
       if (!Array.isArray(rows) || !rows[0]) return response({ error: "Order not found" }, 404);
       let order = rows[0];
-      if (order.famgateway_order_id && (order.payment_status !== "paid" || order.vertex_product_id || order.jubaly_product_id)) {
+      if (String(order.order_status || "").toLowerCase() !== "cancelled" && order.famgateway_order_id && (order.payment_status !== "paid" || order.vertex_product_id || order.jubaly_product_id)) {
         try {
           order = await verifyFamGatewayOrder(order);
         } catch (error) {
