@@ -182,12 +182,9 @@ function normalizeJubalyMetadata(productId: unknown, country: unknown, metadata:
     const known = selectedCountry === "bangladesh" ? { iso: "BD", dial: "+880" } :
       selectedCountry === "india" ? { iso: "IN", dial: "+91" } : null;
     if (known) {
-      if (!/^[A-Za-z]{2}$/.test(String(normalized.mv_imo_country_iso || "").trim())) {
-        normalized.mv_imo_country_iso = known.iso;
-      }
-      if (!/^\+[0-9]{1,4}(-[0-9]{1,4})?$/.test(String(normalized.mv_imo_country_code || "").trim())) {
-        normalized.mv_imo_country_code = known.dial;
-      }
+      // Country selection is authoritative: never retain a syntactically valid code from another country.
+      normalized.mv_imo_country_iso = known.iso;
+      normalized.mv_imo_country_code = known.dial;
     }
   }
   return normalized;
@@ -197,9 +194,11 @@ function validateJubalyMetadata(product: any, metadata: any): string | null {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return "Invalid customer details";
   }
-  const fields = Array.isArray(product?.required_fields) ? product.required_fields : [];
+  const fields = Array.isArray(product?.required_fields) && product.required_fields.length
+    ? product.required_fields
+    : Array.isArray(product?.checkout_fields) ? product.checkout_fields : [];
   for (const field of fields) {
-    const key = String(field?.key || "");
+    const key = String(field?.key || field?.name || field?.slug || "");
     const value = metadata[key];
     const present = value !== undefined && value !== null && String(value).trim() !== "";
     if (field?.required !== false && !present) return "Missing required Jubaly field: " + key;
@@ -212,8 +211,10 @@ function validateJubalyMetadata(product: any, metadata: any): string | null {
         return "Jubaly field validation rule is invalid: " + key;
       }
     }
-    if (present && String(field?.type || "").toLowerCase() === "select" && Array.isArray(field.options)) {
-      const allowed = field.options.some((option: any) => {
+    const fieldType = String(field?.type || field?.input_type || "").toLowerCase();
+    const choices = Array.isArray(field?.options) ? field.options : Array.isArray(field?.choices) ? field.choices : [];
+    if (present && ["select", "dropdown", "choice"].includes(fieldType) && choices.length) {
+      const allowed = choices.some((option: any) => {
         if (option && typeof option === "object") {
           return [option.value, option.id, option.name, option.label]
             .filter((v: any) => v !== undefined && v !== null)
@@ -227,14 +228,48 @@ function validateJubalyMetadata(product: any, metadata: any): string | null {
   return null;
 }
 
+async function claimSupplierSubmission(orderId: number, supplier: "vertex" | "jubaly", clientReference: string) {
+  const idField = supplier + "_order_id";
+  const statusField = supplier + "_order_status";
+  const referenceField = supplier === "vertex" ? "vertex_client_ref" : "jubaly_client_order_no";
+  const params = new URLSearchParams({
+    id: "eq." + String(orderId),
+    [idField]: "is.null",
+    [statusField]: "is.null",
+    payment_status: "eq.paid",
+    order_status: "not.eq.cancelled"
+  });
+  const patch = {
+    [referenceField]: clientReference,
+    [statusField]: "submitting",
+    ...(supplier === "vertex" ? { vertex_error: null } : {}),
+    updated_at: new Date().toISOString()
+  };
+  const res = await fetch(baseUrl + "/rest/v1/orders?" + params.toString(), {
+    method: "PATCH",
+    headers: dbHeaders("return=representation"),
+    body: JSON.stringify(patch),
+    signal: AbortSignal.timeout(10000)
+  });
+  const rows = await res.json().catch(() => null);
+  if (!res.ok) {
+    console.error("Supplier submission claim failed", supplier, orderId, res.status);
+    throw new Error("Could not safely claim supplier order submission");
+  }
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
 async function submitJubalyOrder(order: any) {
   // Cancelled orders must never create a new supplier order, even if a payment is later verified.
   if (String(order.order_status || "").toLowerCase() === "cancelled") return order;
   if (!order.jubaly_product_id || !order.jubaly_variation_id || order.payment_status !== "paid" || order.jubaly_order_id) return order;
-  // Failed submissions are not retried automatically: an operator must review before another wallet debit. 
-  if (String(order.jubaly_order_status || "") === "submission_failed") return order;
+  // A previous in-flight attempt may already have reached Jubaly. Never blindly submit it again.
+  const previousStatus = String(order.jubaly_order_status || "");
+  if (previousStatus === "submission_failed" || previousStatus === "submitting") return order;
   const clientNo = String(order.jubaly_client_order_no || ("ws-topup-" + order.id));
-  if (!order.jubaly_client_order_no) order = await updateOrder(order.id,{jubaly_client_order_no:clientNo,jubaly_order_status:"submitting"});
+  const claimedOrder = await claimSupplierSubmission(order.id, "jubaly", clientNo);
+  if (!claimedOrder) return order;
+  order = claimedOrder;
   try {
     const params = new URLSearchParams();
     const detail = await jubalyRequest("GET","/jubaly/v1/products/"+encodeURIComponent(String(order.jubaly_product_id)));
@@ -248,7 +283,7 @@ async function submitJubalyOrder(order: any) {
       throw new Error("Selected Jubaly package is unavailable");
     const me = await jubalyRequest("GET","/jubaly/v1/me");
     const currency = String(me.account_currency || me.currency || "").toUpperCase();
-    const supplierCost = Number(variation.reseller_price);
+    const supplierCost = Number(variation.reseller_price_usdt ?? variation.reseller_price ?? variation.price_usdt);
     const referenceFx = await getUsdReferenceRates();
     const supplierInr = supplierCostInr(supplierCost, currency, me.usd_rate, referenceFx);
     if (supplierInr === null)
@@ -257,7 +292,8 @@ async function submitJubalyOrder(order: any) {
     const isChametProduct = /\bchamet\b/i.test(String(order.product_name || product.name || ""));
     const legacyCreatedAt = Date.parse(String(order.created_at || ""));
     const legacyPricing = Number.isFinite(legacyCreatedAt) && legacyCreatedAt < Date.parse("2026-11-30T16:58:45.000Z");
-    const minRetailInr = Math.ceil(supplierInr * (legacyPricing ? (isImoProduct ? 1.04 : isChametProduct ? 1.05 : 1.10) : 1.10));
+    const markup = (isImoProduct || isChametProduct) ? 1.05 : 1.10;
+    const minRetailInr = Math.ceil(supplierInr * markup);
     const paidInr = Number(order.amount_paise)/100;
     if (!Number.isFinite(paidInr) || paidInr < minRetailInr)
       throw new Error("Paid amount is below the current Jubaly cost plus safety margin; supplier order paused");
@@ -282,18 +318,184 @@ async function submitJubalyOrder(order: any) {
     }
     const supplierId = String(result.jbl_order_id ?? result.id ?? "");
     if (!supplierId) throw new Error("Jubaly did not return a confirmed order ID");
+    const supplierStatus = String(result.status || "processing").slice(0,50);
     return await updateOrder(order.id,{
       jubaly_order_id:supplierId,
-      jubaly_order_status:String(result.status || "processing").slice(0,50),
+      jubaly_order_status:supplierStatus,
       jubaly_submitted_at:new Date().toISOString(),
       jubaly_error:null,
-      order_status:"processing"
+      order_status:normalizeSupplierOrderStatus(supplierStatus)
     });
   } catch(error) {
     const message = error instanceof Error ? error.message : "Jubaly order failed";
     console.error("Jubaly supplier order failed for local order",order.id,message);
     return await updateOrder(order.id,{jubaly_order_status:"submission_failed",jubaly_error:message.slice(0,240)});
   }
+}
+
+
+async function vertexRequest(method: string, path: string, body: any = null) {
+  const apiKey = Deno.env.get("VERTEX_BAZAAR_API_KEY")?.trim();
+  if (!apiKey) throw new Error("Vertex Bazaar API key is not configured");
+  if (/[\x00-\x1F\x7F]/.test(apiKey)) throw new Error("Vertex Bazaar API key format is invalid");
+  const headers: Record<string,string> = { "X-Api-Key": apiKey, "Accept": "application/json" };
+  if (body !== null) headers["Content-Type"] = "application/json";
+  const res = await fetch("https://vertexbazaar.com" + path, {
+    method: method.toUpperCase(), headers,
+    body: body === null ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(20000)
+  });
+  const raw = await res.text();
+  let data: any = {};
+  try { data = raw ? JSON.parse(raw) : {}; }
+  catch { throw new Error("Vertex Bazaar returned invalid JSON"); }
+  if (!res.ok || data?.ok === false) {
+    const message = String(data?.error?.message || data?.error || data?.message || "Vertex Bazaar API request failed");
+    const error:any = new Error(message.slice(0,200));
+    error.status = res.status;
+    throw error;
+  }
+  return data?.data ?? data;
+}
+
+function vertexProductFromResponse(data: any) {
+  return data?.product ?? data?.data?.product ?? data;
+}
+function normalizeSupplierOrderStatus(status: unknown) {
+  const value = String(status || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (["completed", "complete", "success", "successful", "delivered", "done"].includes(value)) return "completed";
+  if (["cancelled", "canceled", "refunded", "failed", "error"].includes(value)) return "cancelled";
+  return "processing";
+}
+function vertexVariationUnavailable(v: any) {
+  const status = String(v?.stock_status || v?.status || "").trim().toLowerCase().replace(/[\s-]+/g,"_");
+  const stock = v?.stock_quantity ?? v?.stock;
+  const numeric = stock === null || stock === undefined || stock === "" ? null : Number(stock);
+  return v?.enabled === false || v?.purchasable === false || v?.in_stock === false ||
+    ["outofstock","out_of_stock","sold_out","unavailable","disabled","inactive"].includes(status) ||
+    (numeric !== null && Number.isFinite(numeric) && numeric <= 0 && v?.in_stock !== true);
+}
+function findVertexVariation(variations: any[], id: unknown) {
+  const wanted = String(id ?? "").trim();
+  if (!wanted) return null;
+  return (Array.isArray(variations) ? variations : []).find((v:any) =>
+    [v?.id,v?.variation_id,v?.sku].some((x:any)=>x !== undefined && x !== null && String(x).trim() === wanted)
+  ) ?? null;
+}
+function validateVertexFields(product: any, fields: any) {
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) return "Invalid customer details";
+  const required = Array.isArray(product?.checkout_fields) ? product.checkout_fields :
+    Array.isArray(product?.required_fields) ? product.required_fields : [];
+  for (const field of required) {
+    const key = String(field?.key || field?.name || "");
+    if (!key) continue;
+    const value = fields[key];
+    const present = value !== undefined && value !== null && String(value).trim() !== "";
+    if (field?.required !== false && !present) return "Missing required Vertex field: " + key;
+    if (present && field?.pattern) {
+      try { if (!new RegExp(String(field.pattern)).test(String(value))) return "Invalid Vertex format for field: " + key; }
+      catch { return "Vertex field validation rule is invalid: " + key; }
+    }
+  }
+  return null;
+}
+
+async function submitVertexOrder(order: any) {
+  // User explicitly approved automatic Vertex fulfilment for selected paid orders.
+  if (!order?.vertex_product_id || !order?.vertex_variation_id || order.payment_status !== "paid") return order;
+  if (String(order.order_status || "").toLowerCase() === "cancelled") return order;
+  if (order.vertex_order_id) return await refreshVertexOrder(order);
+  // A previous in-flight or failed request may already have reached Vertex. Never blindly duplicate it.
+  const previousStatus = String(order.vertex_order_status || "");
+  if (previousStatus === "submission_failed" || previousStatus === "submitting") return order;
+
+  const clientRef = String(order.vertex_client_ref || ("ws-topup-" + order.id));
+  const claimedOrder = await claimSupplierSubmission(order.id, "vertex", clientRef);
+  if (!claimedOrder) return order;
+  order = claimedOrder;
+
+  try {
+    const productId = Number(order.vertex_product_id);
+    const variationIdText = String(order.vertex_variation_id);
+    if (![137, 138].includes(productId) || !/^[0-9]+$/.test(variationIdText))
+      throw new Error("Vertex product or variation ID is not a valid documented numeric ID");
+
+    const detail = await vertexRequest("GET", "/api/v1/reseller/products/" + encodeURIComponent(String(productId)));
+    const product = vertexProductFromResponse(detail);
+    if (product?.api_orderable === false || product?.orderable === false || product?.purchasable === false)
+      throw new Error("This Vertex product is not API-orderable");
+    const variations = Array.isArray(product?.variations) ? product.variations : [];
+    const variation = findVertexVariation(variations, variationIdText);
+    if (!variation || vertexVariationUnavailable(variation))
+      throw new Error("Selected Vertex package is unavailable");
+
+    const supplierCost = Number(variation.reseller_price_usdt ?? variation.reseller_price);
+    if (!Number.isFinite(supplierCost) || supplierCost <= 0)
+      throw new Error("Vertex reseller price could not be verified");
+
+    // User-approved conversion: 1 USDT = ₹104. IMO and Chamet use a 5% margin.
+    const minimumRetailInr = Math.ceil(supplierCost * 104 * 1.05);
+    const paidInr = Number(order.amount_paise) / 100;
+    if (!Number.isFinite(paidInr) || paidInr < minimumRetailInr)
+      throw new Error("Paid amount is below current Vertex cost plus 5% margin; supplier order paused");
+
+    const fields = order.vertex_checkout_fields && typeof order.vertex_checkout_fields === "object"
+      ? order.vertex_checkout_fields : {};
+    const fieldsError = validateVertexFields(product, fields);
+    if (fieldsError) throw new Error(fieldsError);
+
+    const payload = {
+      product_id: productId,
+      variation_id: Number(variationIdText),
+      quantity: 1,
+      client_ref: clientRef,
+      fields
+    };
+    const result = await vertexRequest("POST", "/api/v1/reseller/orders", payload);
+    const created = result?.order ?? result;
+    const supplierOrderId = String(created?.id ?? "");
+    if (!supplierOrderId) throw new Error("Vertex did not return a confirmed supplier order ID");
+
+    const supplierStatus = String(created.status || "processing").slice(0, 50);
+    return await updateOrder(order.id, {
+      vertex_order_id: supplierOrderId,
+      vertex_order_status: supplierStatus,
+      vertex_submitted_at: new Date().toISOString(),
+      vertex_error: null,
+      order_status: normalizeSupplierOrderStatus(supplierStatus)
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Vertex order failed";
+    console.error("Vertex supplier order failed for local order", order.id, message);
+    return await updateOrder(order.id, {
+      vertex_order_status: "submission_failed",
+      vertex_error: message.slice(0, 240)
+    });
+  }
+}
+
+async function refreshVertexOrder(order: any) {
+  if (!order?.vertex_order_id) return order;
+  try {
+    const result = await vertexRequest("GET", "/api/v1/reseller/orders/" + encodeURIComponent(String(order.vertex_order_id)));
+    const detail = result?.order ?? result;
+    const status = String(detail?.status || order.vertex_order_status || "processing").slice(0, 50);
+    return await updateOrder(order.id, {
+      vertex_order_status: status,
+      vertex_error: null,
+      order_status: normalizeSupplierOrderStatus(status)
+    });
+  } catch (error) {
+    console.error("Vertex order status refresh failed for local order", order.id,
+      error instanceof Error ? error.message : "unknown error");
+    return order;
+  }
+}
+
+async function fulfillPaidOrder(order: any) {
+  if (order?.vertex_product_id) return order.vertex_order_id ? await refreshVertexOrder(order) : await submitVertexOrder(order);
+  if (order?.jubaly_product_id) return order.jubaly_order_id ? await refreshJubalyOrder(order) : await submitJubalyOrder(order);
+  return order;
 }
 
 async function updateOrder(id: number, patch: Record<string, unknown>) {
@@ -316,8 +518,7 @@ async function refreshJubalyOrder(order: any) {
     const latest = await jubalyRequest("GET","/jubaly/v1/orders/"+encodeURIComponent(String(order.jubaly_order_id)));
     const status = String(latest.status || order.jubaly_order_status || "processing").slice(0,50);
     const normalizedStatus = status.toLowerCase().trim();
-    const localStatus = ["completed", "complete", "success"].includes(normalizedStatus) ? "completed" :
-      ["cancelled","canceled","refunded","failed","error"].includes(normalizedStatus) ? "cancelled" : "processing";
+    const localStatus = normalizeSupplierOrderStatus(normalizedStatus);
     return await updateOrder(order.id,{jubaly_order_status:status,order_status:localStatus,jubaly_error:latest.failure?.message || null});
   } catch(error) {
     console.error("Jubaly status refresh failed for local order",order.id,error instanceof Error?error.message:"unknown");
@@ -327,11 +528,7 @@ async function refreshJubalyOrder(order: any) {
 async function verifyFamGatewayOrder(order: any) {
   // A cancelled local order is terminal: do not poll/verify payment or submit it to a supplier.
   if (String(order.order_status || "").toLowerCase() === "cancelled") return order;
-  if (order.payment_status === "paid") {
-    if (order.jubaly_product_id) return order.jubaly_order_id ? await refreshJubalyOrder(order) : await submitJubalyOrder(order);
-    // Legacy Vertex orders stay visible in history but are no longer sent to a supplier.
-    return order;
-  }
+  if (order.payment_status === "paid") return await fulfillPaidOrder(order);
   if (!order.famgateway_order_id) return order;
   const query = "?order_id=" + encodeURIComponent(order.famgateway_order_id);
   const result = await famGatewayRequest("/api/verify-order.php" + query);
@@ -363,7 +560,7 @@ async function verifyFamGatewayOrder(order: any) {
     famgateway_utr: String(details.utr || "").slice(0, 80) || null,
     famgateway_transaction_id: String(details.transaction_id || "").slice(0, 100) || null
   });
-  return paidOrder.jubaly_product_id ? await submitJubalyOrder(paidOrder) : paidOrder;
+  return await fulfillPaidOrder(paidOrder);
 }
 
 Deno.serve(async (req: Request) => {
@@ -383,9 +580,36 @@ Deno.serve(async (req: Request) => {
       }
       let amount = Number(b.amount);
       const isJubaly = String(b.product_key).startsWith("jubaly:");
-      if (!isJubaly) {
+      const isVertex = String(b.product_key).startsWith("vertex:");
+      if (!isJubaly && !isVertex) {
         return response({ error: "This product is not connected to a verified live supplier listing." }, 409);
       }
+
+      let vertexProduct:any = null;
+      let vertexVariation:any = null;
+      if (isVertex) {
+        if (!["137","138"].includes(String(b.vertex_product_id || "")) ||
+            String(b.product_key) !== "vertex:" + String(b.vertex_product_id) ||
+            !/^[A-Za-z0-9_.:-]{1,120}$/.test(String(b.vertex_variation_id || "")))
+          return response({ error: "Invalid Vertex product or package" }, 400);
+        const detail = await vertexRequest("GET","/api/v1/reseller/products/"+encodeURIComponent(String(b.vertex_product_id)));
+        vertexProduct = vertexProductFromResponse(detail);
+        if (vertexProduct.api_orderable === false || vertexProduct.orderable === false || vertexProduct.purchasable === false)
+          return response({ error: "This Vertex product is not available for API ordering." }, 409);
+        vertexVariation = findVertexVariation(vertexProduct.variations,b.vertex_variation_id);
+        if (!vertexVariation || vertexVariationUnavailable(vertexVariation))
+          return response({ error: "Selected Vertex package is unavailable." }, 409);
+        const vertexCost = Number(vertexVariation.reseller_price_usdt ?? vertexVariation.reseller_price ?? vertexVariation.price_usdt);
+        if (!Number.isFinite(vertexCost) || vertexCost <= 0)
+          return response({ error: "Vertex package price could not be verified." }, 502);
+        const vertexMinPrice = Math.ceil(vertexCost * 104 * 1.05);
+        if (!Number.isFinite(amount) || Math.abs(amount-vertexMinPrice)>1)
+          return response({ error: "Vertex package price changed. Refresh and try again." }, 409);
+        amount = vertexMinPrice;
+        const fieldsError = validateVertexFields(vertexProduct,b.vertex_checkout_fields ?? {});
+        if (fieldsError) return response({ error: fieldsError }, 400);
+      }
+
       let jubalyProduct:any = null;
       let jubalyVariation:any = null;
       if (isJubaly) {
@@ -409,7 +633,9 @@ Deno.serve(async (req: Request) => {
         const supplierInr = supplierCostInr(supplierCost, accountCurrency, me.usd_rate, referenceFx);
         if (supplierInr === null)
           return response({ error: "Jubaly price or wallet currency could not be verified." }, 502);
-        const serverPrice = Math.ceil(supplierInr * 1.10);
+        const isImoProduct = String(b.jubaly_product_id) === "176258" || /\\bimo\\b/i.test(String(b.product_name || jubalyProduct.name || ""));
+        const isChametProduct = String(b.jubaly_product_id) === "1077201" || /\\bchamet\\b/i.test(String(b.product_name || jubalyProduct.name || ""));
+        const serverPrice = Math.ceil(supplierInr * ((isImoProduct || isChametProduct) ? 1.05 : 1.10));
         if (!Number.isFinite(amount) || Math.abs(amount-serverPrice)>1)
           return response({ error: "Jubaly package price changed. Refresh and try again." }, 409);
         amount = serverPrice;
@@ -480,6 +706,9 @@ Deno.serve(async (req: Request) => {
         manual_transaction_id: (isBangladeshBkash || isUsdtTron) ? String(b.manual_transaction_id).trim() : null,
         manual_payment_amount: isUsdtTron ? manualUsdAmount : isBangladeshBkash ? manualBdtAmount : null,
         manual_payment_submitted_at: (isBangladeshBkash || isUsdtTron) ? new Date().toISOString() : null,
+        vertex_product_id: isVertex ? String(b.vertex_product_id) : null,
+        vertex_variation_id: isVertex ? String(b.vertex_variation_id) : null,
+        vertex_checkout_fields: isVertex ? (b.vertex_checkout_fields ?? {}) : null,
         jubaly_product_id: isJubaly ? String(b.jubaly_product_id) : null,
         jubaly_variation_id: isJubaly ? String(b.jubaly_variation_id) : null,
         jubaly_checkout_fields: isJubaly ? normalizeJubalyMetadata(b.jubaly_product_id, b.country, b.jubaly_checkout_fields ?? {}) : null
@@ -505,7 +734,7 @@ Deno.serve(async (req: Request) => {
           console.error("Wallet order saved but details could not be reloaded", walletResult.id);
           return response({ id: walletResult.id, public_token: walletResult.public_token, payment_status: "paid", order_status: "processing", wallet_balance_paise: walletResult.balance_paise, message: "Wallet payment received. Order is being checked." }, 201);
         }
-        const fulfilled = await submitJubalyOrder(orderRows[0]);
+        const fulfilled = await fulfillPaidOrder(orderRows[0]);
         return response({
           id: fulfilled.id,
           public_token: fulfilled.public_token,
@@ -513,6 +742,7 @@ Deno.serve(async (req: Request) => {
           payment_status: fulfilled.payment_status,
           order_status: fulfilled.order_status,
           jubaly_order_status: fulfilled.jubaly_order_status,
+          vertex_order_status: fulfilled.vertex_order_status,
           wallet_balance_paise: walletResult.balance_paise,
           message: "Wallet payment received. Supplier order status is being updated."
         }, 201);
@@ -612,7 +842,7 @@ Deno.serve(async (req: Request) => {
       }
       if (!Array.isArray(rows) || !rows[0]) return response({ error: "Order not found" }, 404);
       let order = rows[0];
-      if (String(order.order_status || "").toLowerCase() !== "cancelled" && order.famgateway_order_id && (order.payment_status !== "paid" || order.vertex_product_id || order.jubaly_product_id)) {
+      if (!["cancelled", "completed"].includes(String(order.order_status || "").toLowerCase()) && (order.famgateway_order_id || order.payment_status === "paid") && (order.payment_status !== "paid" || order.vertex_product_id || order.jubaly_product_id)) {
         try {
           order = await verifyFamGatewayOrder(order);
         } catch (error) {
