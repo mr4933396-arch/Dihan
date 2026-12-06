@@ -115,6 +115,53 @@ footer{border-top:1px solid var(--line);background:#081523;color:#8ea3bb;text-al
 .summary{align-items:stretch;flex-direction:column}.order-btn{width:100%}
 }
 @media(max-width:350px){.grid{grid-template-columns:1fr}.art{height:150px}}
+
+/* Mobile storefront sizing correction: slightly more compact without page zoom. */
+@media(max-width:580px){
+  body{font-size:14px}
+  .nav{min-height:58px;padding:7px 10px;gap:10px}
+  .brand{font-size:15px;gap:8px}
+  .brand img{width:40px;height:40px}
+  .navright{gap:7px}
+  .select{font-size:11px;padding:7px 8px}
+  .hero{margin:10px auto 12px;padding:0 9px}
+  .hero-banner{max-height:250px;border-radius:10px}
+  .hero-actions{margin-top:9px}
+  .cta{font-size:12px;padding:10px 16px;margin:4px}
+  .trust{gap:6px;margin-top:9px}
+  .trust span{font-size:10px;padding:5px 8px}
+  .wrap{padding:0 10px 26px}
+  .toolbar{gap:9px;margin:18px 0 11px}
+  .toolbar h2{font-size:17px}
+  .search{font-size:13px;padding:8px 10px}
+  .categories{gap:6px;padding:2px 0 10px}
+  .chip{font-size:11px;padding:6px 10px}
+  .grid{gap:8px}
+  .art{height:105px;padding:6px}
+  .art img{transform:none}
+  .card:hover .art img{transform:none}
+  .art .emoji{font-size:38px}
+  .info{padding:8px}
+  .info strong{font-size:12px;line-height:1.35}
+  .info small{font-size:10px;margin-top:5px}
+  .label{font-size:8px;padding:3px 6px;margin-bottom:6px}
+  .stars{font-size:10px;margin-top:5px}
+  .section{margin-top:24px}
+  .features{gap:7px}
+  .feature{padding:10px;font-size:13px}
+  .feature b{margin:6px 0 4px;font-size:13px}
+  .feature p{font-size:11px}
+  .support{gap:7px}
+  .support a{font-size:12px;padding:9px 11px}
+}
+@media(max-width:360px){
+  .hero-banner{max-height:210px}
+  .toolbar h2{font-size:16px}
+  .art{height:96px}
+  .info{padding:7px}
+  .info strong{font-size:11px}
+}
+
 </style>
 </head>
 <body>
