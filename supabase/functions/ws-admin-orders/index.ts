@@ -61,7 +61,7 @@ Deno.serve(async (req: Request) => {
           ? { payment_status: "paid", payment_verified_at: new Date().toISOString(), order_status: "processing", manual_payment_reviewed_at: new Date().toISOString(), manual_payment_note: note || "Payment manually verified by admin." }
           : { payment_status: "rejected", order_status: "cancelled", manual_payment_reviewed_at: new Date().toISOString(), manual_payment_note: note || "Payment rejected by admin." };
       const reviewFilter = isComplete ? "payment_status=eq.paid&order_status=eq.processing" : "payment_status=eq.unpaid";
-      const updateRes = await fetch(`${base}/rest/v1/orders?id=eq.${orderId}&${reviewFilter}&manual_payment_method=in.(bkash,usdt_tron)&select=id,payment_status,order_status,manual_payment_reviewed_at`, {
+      const updateRes = await fetch(`${base}/rest/v1/orders?id=eq.${orderId}&${reviewFilter}&manual_payment_method=in.(bkash,usdt_tron)&select=id,public_token,payment_status,order_status,manual_payment_reviewed_at`, {
         method: "PATCH",
         headers: { ...dbHeaders, "Content-Type": "application/json", Prefer: "return=representation" },
         body: JSON.stringify(patch),
@@ -70,7 +70,19 @@ Deno.serve(async (req: Request) => {
       const updated = await updateRes.json().catch(() => null);
       if (!updateRes.ok) throw new Error("Could not update manual payment review");
       if (!Array.isArray(updated) || !updated[0]) return reply({ error: "This order was already reviewed or is not a bKash manual order." }, 409);
-      return reply({ success: true, order: updated[0] });
+      let supplierResult: any = null;
+      if (action === "approve" && updated[0].public_token) {
+        try {
+          const fulfilRes = await fetch(`${base}/functions/v1/ws-orders?ref=${encodeURIComponent(String(updated[0].public_token))}`, {
+            method: "GET", headers: { Origin: origin, Accept: "application/json" }, signal: AbortSignal.timeout(25000)
+          });
+          supplierResult = await fulfilRes.json().catch(() => null);
+          if (!fulfilRes.ok) console.error("Manual-payment supplier fulfilment request failed", fulfilRes.status);
+        } catch (error) {
+          console.error("Manual-payment supplier fulfilment request failed", error);
+        }
+      }
+      return reply({ success: true, order: updated[0], supplier: supplierResult });
     }
 
     const url = new URL(req.url);
