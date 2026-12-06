@@ -650,7 +650,7 @@ async function mergeImoSupplierPackages(product){
   for(const v of jubaly){const n=imoDiamondCount(v);if(n>=10&&n<=1000)byCount.set(n,v);}
   for(const v of vertex){
    const n=imoDiamondCount(v),old=byCount.get(n);
-   if(!old||saleINR(v)<saleINR(old)){
+   if(n!==1000&&(!old||saleINR(v)<saleINR(old))){
     byCount.set(n,{...v,_supplier:"vertex",_vertexProductId:"137",variation_id:String(v.id??v.variation_id??"")});
    }
   }
@@ -659,7 +659,7 @@ async function mergeImoSupplierPackages(product){
   product.vertexCheckoutFields=Array.isArray(vertexProduct.checkout_fields)?vertexProduct.checkout_fields:
    (Array.isArray(vertexProduct.required_fields)?vertexProduct.required_fields:[]);
   product.variations=[...small,...large].sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
-  product.imoSupplierRouting={method:"Live per-package comparison: cheapest supplier for 10-1000 diamonds; Jubaly unchanged above 1000",margin:5,vertex_product_id:"137"};
+  product.imoSupplierRouting={method:"Live per-package comparison for 10-999 diamonds; 1,000 and above fixed to Jubaly",margin:4,vertex_product_id:"137"};
  }catch(error){
   product.variations=jubaly.sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
   product.imoSupplierRouting={method:"Jubaly fallback because Vertex live comparison failed",margin:5};
