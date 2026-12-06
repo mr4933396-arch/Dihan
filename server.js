@@ -10,8 +10,10 @@ const path = require("path");
 const crypto = require("crypto");
 
 const app = express();
-const databaseConfigured = Boolean(process.env.DATABASE_URL);
-const pool = databaseConfigured ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL?.includes("render.com") ? { rejectUnauthorized: false } : undefined }) : null;
+const databaseUrl = process.env.DATABASE_URL || "";
+const databaseHost = (() => { try { return new URL(databaseUrl).hostname.toLowerCase(); } catch { return ""; } })();
+const databaseConfigured = Boolean(databaseUrl && !["localhost", "127.0.0.1", "::1"].includes(databaseHost));
+const pool = databaseConfigured ? new Pool({ connectionString: databaseUrl, ssl: databaseUrl.includes("render.com") ? { rejectUnauthorized: false } : undefined }) : null;
 const PORT = process.env.PORT || 3000;
 
 app.set("trust proxy", 1);
