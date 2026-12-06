@@ -10,13 +10,14 @@ const path = require("path");
 const crypto = require("crypto");
 
 const app = express();
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL?.includes("render.com") ? { rejectUnauthorized: false } : undefined });
+const databaseConfigured = Boolean(process.env.DATABASE_URL);
+const pool = databaseConfigured ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL?.includes("render.com") ? { rejectUnauthorized: false } : undefined }) : null;
 const PORT = process.env.PORT || 3000;
 
 app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "20kb" }));
-app.use(session({
+if (pool) app.use(session({
   store: new PgSession({ pool, createTableIfMissing: true }),
   secret: process.env.SESSION_SECRET,
   resave: false, saveUninitialized: false,
@@ -92,6 +93,12 @@ app.patch("/api/admin/orders/:id", auth, async (req,res)=>{
   res.json(r.rows[0]);
 });
 
+// The current storefront and admin use Supabase. Keep legacy local-Postgres API routes disabled when DATABASE_URL is not configured.
+app.use("/api", (req,res,next) => {
+  if (!pool) return res.status(503).json({error:"Legacy local database is not configured. Use the Supabase order system."});
+  next();
+});
+
 // Public order request. This records an UNPAID request only; it does not verify or collect payment.
 app.post("/api/orders", rateLimit({windowMs:60*1000,max:10}), async (req,res)=>{
   const b=req.body||{};
@@ -132,4 +139,5 @@ app.use("/api", (err, req, res, next) => {
   if (res.headersSent) return next(err);
   res.status(err.status || 500).json({error:"The server could not complete this request. Please try again later."});
 });
-init().then(()=>app.listen(PORT,()=>console.log("WS TOP UP server listening on",PORT))).catch(e=>{console.error("Database initialization failed:",e);process.exit(1)});
+if (pool) init().then(()=>app.listen(PORT,()=>console.log("WS TOP UP server listening on",PORT))).catch(e=>{console.error("Database initialization failed:",e);process.exit(1)});
+else app.listen(PORT,()=>console.log("WS TOP UP server listening on",PORT,"(Supabase-backed mode; legacy local DB disabled)"));
