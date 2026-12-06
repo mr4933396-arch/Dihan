@@ -801,7 +801,7 @@ function renderJubalyDetail(){
  if(!hasVariationPackages&&(unavailableStock(p)||p.purchasable===false||p.api_orderable===false)){
   document.getElementById("detailContent").innerHTML='<div class="detail-panel"><h2>Currently unavailable / আপাতত অর্ডার বন্ধ</h2><p>This product cannot currently be ordered through Jubaly. / এই প্রোডাক্টটি এখন অর্ডার করা যাচ্ছে না।</p></div>';return;
  }
- let fields=Array.isArray(p.required_fields)?p.required_fields:[];let chosen=jubalyChosen;
+ let fields=Array.isArray(p.required_fields)&&p.required_fields.length?p.required_fields:Array.isArray(p.checkout_fields)?p.checkout_fields:[];let chosen=jubalyChosen;
  document.getElementById("detailContent").innerHTML=
   '<div class="detail-head"><div class="detail-icon"><img src="'+safeText(resolveProductImage(p)||jubalyDisplayImage)+'" alt="'+safeText(p.name)+'" onerror="this.style.display=\'none\';this.parentElement.textContent=\'🎮\'"></div><div><small style="color:var(--cyan)">WS TOP UP</small><h1>'+safeText(p.name)+'</h1></div></div>'+
   '<div class="detail-panel"><h2>1. Select a Package / প্যাকেজ নির্বাচন করুন</h2><div class="packages" id="jubalyPackages"></div></div>'+
