@@ -625,7 +625,6 @@ function saleINR(v){const price=Number(v.customer_price_inr);return Number.isFin
 function imoDiamondCount(v){const m=String(v?.label||v?.name||"").match(/([0-9][0-9,]*)\s*diamonds?/i);return m?Number(m[1].replace(/,/g,"")):NaN;}
 async function mergeImoSupplierPackages(product){
  if(String(product?.id)!=="176258"&&!/\bimo\b/i.test(String(product?.name||"")))return product;
- // Until Vertex's official order API contract is confirmed, show only verified Jubaly packages.
  const available=(v)=>{
   const price=Number(v.customer_price_inr),status=String(v.stock_status||v.status||"").toLowerCase().replace(/[\s-]+/g,"_");
   const stock=v.stock_quantity??v.stock,qty=stock===null||stock===undefined||stock===""?null:Number(stock);
@@ -633,11 +632,39 @@ async function mergeImoSupplierPackages(product){
    !["outofstock","out_of_stock","sold_out","unavailable","disabled","inactive"].includes(status)&&
    !(qty!==null&&Number.isFinite(qty)&&qty<=0&&v.in_stock!==true);
  };
- product.variations=(Array.isArray(product.variations)?product.variations:[])
+ const jubaly=(Array.isArray(product.variations)?product.variations:[])
   .filter(v=>{const n=imoDiamondCount(v);return Number.isFinite(n)&&n>=10&&n<=20000&&available(v);})
-  .map(v=>({...v,_supplier:"jubaly"}))
-  .sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
- product.imoSupplierRouting={method:"Jubaly only until Vertex API verification",margin:5};
+  .map(v=>({...v,_supplier:"jubaly"}));
+ try{
+  const response=await fetch(VERTEX_API+"?action=product&id=137&fresh=1",{cache:"no-store",signal:AbortSignal.timeout(18000)});
+  const raw=await response.text();let result={};try{result=raw?JSON.parse(raw):{};}catch(_){throw new Error("Vertex returned an invalid response.");}
+  if(!response.ok||!result.data)throw new Error(result.error||"Vertex live catalog unavailable.");
+  const vertexProduct=result.data?.data?.product||result.data?.product;
+  if(!vertexProduct||!Array.isArray(vertexProduct.variations))throw new Error("Vertex IMO packages were not returned.");
+  const vertex=vertexProduct.variations.filter(v=>{
+   const n=imoDiamondCount(v),status=String(v.stock_status||v.status||"").toLowerCase().replace(/[\s-]+/g,"_");
+   return Number.isFinite(n)&&n>=10&&n<=1000&&available(v)&&v.in_stock!==false&&
+    !["outofstock","out_of_stock","sold_out","unavailable","disabled","inactive"].includes(status);
+  });
+  const byCount=new Map();
+  for(const v of jubaly){const n=imoDiamondCount(v);if(n>=10&&n<=1000)byCount.set(n,v);}
+  for(const v of vertex){
+   const n=imoDiamondCount(v),old=byCount.get(n);
+   if(!old||saleINR(v)<saleINR(old)){
+    byCount.set(n,{...v,_supplier:"vertex",_vertexProductId:"137",variation_id:String(v.id??v.variation_id??"")});
+   }
+  }
+  const small=[...byCount.entries()].map(([,v])=>v);
+  const large=jubaly.filter(v=>imoDiamondCount(v)>1000);
+  product.vertexCheckoutFields=Array.isArray(vertexProduct.checkout_fields)?vertexProduct.checkout_fields:
+   (Array.isArray(vertexProduct.required_fields)?vertexProduct.required_fields:[]);
+  product.variations=[...small,...large].sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
+  product.imoSupplierRouting={method:"Live per-package comparison: cheapest supplier for 10-1000 diamonds; Jubaly unchanged above 1000",margin:5,vertex_product_id:"137"};
+ }catch(error){
+  product.variations=jubaly.sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
+  product.imoSupplierRouting={method:"Jubaly fallback because Vertex live comparison failed",margin:5};
+  product.imoSupplierNotice=String(error?.message||"Vertex live comparison unavailable");
+ }
  return product;
 }
 function mergeChametSupplierPackages(product){
