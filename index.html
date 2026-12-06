@@ -633,7 +633,7 @@ async function mergeImoSupplierPackages(product){
    !(qty!==null&&Number.isFinite(qty)&&qty<=0&&v.in_stock!==true);
  };
  const jubaly=(Array.isArray(product.variations)?product.variations:[])
-  .filter(v=>{const n=imoDiamondCount(v);return Number.isFinite(n)&&n>=10&&n<=20000&&available(v);})
+  .filter(v=>{const n=imoDiamondCount(v);return Number.isFinite(n)&&n>=1&&n<=20000&&available(v);})
   .map(v=>({...v,_supplier:"jubaly"}));
  try{
   const response=await fetch(VERTEX_API+"?action=product&id=137&fresh=1",{cache:"no-store",signal:AbortSignal.timeout(18000)});
@@ -643,7 +643,7 @@ async function mergeImoSupplierPackages(product){
   if(!vertexProduct||!Array.isArray(vertexProduct.variations))throw new Error("Vertex IMO packages were not returned.");
   const vertex=vertexProduct.variations.filter(v=>{
    const n=imoDiamondCount(v),status=String(v.stock_status||v.status||"").toLowerCase().replace(/[\s-]+/g,"_");
-   return Number.isFinite(n)&&n>=10&&n<=1000&&available(v)&&v.in_stock!==false&&
+   return Number.isFinite(n)&&n>=1&&n<=1000&&available(v)&&v.in_stock!==false&&
     !["outofstock","out_of_stock","sold_out","unavailable","disabled","inactive"].includes(status);
   });
   const byCount=new Map();
