@@ -647,23 +647,25 @@ async function mergeImoSupplierPackages(product){
     !["outofstock","out_of_stock","sold_out","unavailable","disabled","inactive"].includes(status);
   });
   const byCount=new Map();
-  for(const v of jubaly){const n=imoDiamondCount(v);if(n>=10&&n<=1000)byCount.set(n,v);}
+  // 10-840 diamonds are Vertex-only. Do not silently route these packages to Jubaly.
+  for(const v of jubaly){const n=imoDiamondCount(v);if(n>840&&n<=1000)byCount.set(n,v);}
   for(const v of vertex){
-   const n=imoDiamondCount(v),old=byCount.get(n);
-   if(n!==1000&&(!old||saleINR(v)<saleINR(old))){
+   const n=imoDiamondCount(v);
+   if(n>=10&&n<=840){
     byCount.set(n,{...v,_supplier:"vertex",_vertexProductId:"137",variation_id:String(v.id??v.variation_id??"")});
    }
   }
-  const small=[...byCount.entries()].map(([,v])=>v);
+  const selected=[...byCount.entries()].map(([,v])=>v);
   const large=jubaly.filter(v=>imoDiamondCount(v)>1000);
   product.vertexCheckoutFields=Array.isArray(vertexProduct.checkout_fields)?vertexProduct.checkout_fields:
    (Array.isArray(vertexProduct.required_fields)?vertexProduct.required_fields:[]);
-  product.variations=[...small,...large].sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
-  product.imoSupplierRouting={method:"Live per-package comparison for 10-999 diamonds; 1,000 and above fixed to Jubaly",margin:4,vertex_product_id:"137"};
+  product.variations=[...selected,...large].sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
+  product.imoSupplierRouting={method:"Vertex only for 10-840 diamonds; Jubaly for 841 and above",margin:4,vertex_product_id:"137"};
  }catch(error){
-  product.variations=jubaly.sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
-  product.imoSupplierRouting={method:"Jubaly fallback because Vertex live comparison failed",margin:5};
-  product.imoSupplierNotice=String(error?.message||"Vertex live comparison unavailable");
+  // If Vertex is unavailable, hide 10-840 packages instead of misrouting them to Jubaly.
+  product.variations=jubaly.filter(v=>imoDiamondCount(v)>840).sort((a,b)=>imoDiamondCount(a)-imoDiamondCount(b));
+  product.imoSupplierRouting={method:"Vertex required for 10-840; Jubaly for 841 and above",margin:4,vertex_product_id:"137"};
+  product.imoSupplierNotice=String(error?.message||"Vertex live catalog unavailable; 10-840 packages temporarily hidden");
  }
  return product;
 }
