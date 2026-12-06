@@ -237,7 +237,7 @@ async function claimSupplierSubmission(orderId: number, supplier: "vertex" | "ju
     [idField]: "is.null",
     [statusField]: "is.null",
     payment_status: "eq.paid",
-    order_status: "not.eq.cancelled"
+    order_status: "not.in.(cancelled,completed)"
   });
   const patch = {
     [referenceField]: clientReference,
@@ -261,7 +261,7 @@ async function claimSupplierSubmission(orderId: number, supplier: "vertex" | "ju
 
 async function submitJubalyOrder(order: any) {
   // Cancelled orders must never create a new supplier order, even if a payment is later verified.
-  if (String(order.order_status || "").toLowerCase() === "cancelled") return order;
+  if (["cancelled", "completed"].includes(String(order.order_status || "").toLowerCase())) return order;
   if (!order.jubaly_product_id || !order.jubaly_variation_id || order.payment_status !== "paid" || order.jubaly_order_id) return order;
   // A previous in-flight attempt may already have reached Jubaly. Never blindly submit it again.
   const previousStatus = String(order.jubaly_order_status || "");
@@ -403,7 +403,7 @@ function validateVertexFields(product: any, fields: any) {
 async function submitVertexOrder(order: any) {
   // User explicitly approved automatic Vertex fulfilment for selected paid orders.
   if (!order?.vertex_product_id || !order?.vertex_variation_id || order.payment_status !== "paid") return order;
-  if (String(order.order_status || "").toLowerCase() === "cancelled") return order;
+  if (["cancelled", "completed"].includes(String(order.order_status || "").toLowerCase())) return order;
   if (order.vertex_order_id) return await refreshVertexOrder(order);
   // A previous in-flight or failed request may already have reached Vertex. Never blindly duplicate it.
   const previousStatus = String(order.vertex_order_status || "");
