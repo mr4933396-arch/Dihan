@@ -339,7 +339,7 @@ Deno.serve(async (req: Request) => {
       const currency = me.account_currency || me.currency || "";
       const safeProduct = {
         ...product,
-        variations: customerFacingVariations(product.variations, currency, me.usd_rate, customerFx, 1.10),
+        variations: customerFacingVariations(product.variations, currency, me.usd_rate, customerFx, ["176258", "1077201"].includes(String(product.id)) ? 1.05 : 1.10),
         reseller_account_currency: currency,
         reseller_usd_rate: me.usd_rate || null,
         customer_fx: customerFx
