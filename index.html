@@ -699,17 +699,19 @@ async function mergeChametSupplierPackages(product){
   if(!response.ok||!result.data)throw new Error(result.error||"Vertex Chamet catalog unavailable.");
   const vertexProduct=result.data?.data?.product||result.data?.product;
   if(!vertexProduct||String(vertexProduct.id)!=="138"||!Array.isArray(vertexProduct.variations))throw new Error("Vertex Chamet packages were not returned.");
+  // Public Vertex catalog strips private reseller-cost fields; use verified export costs for listed denominations.
+  const vertexKnownUsd={15000:2.638,18000:3.166,20000:3.517,25000:4.395,50000:8.791,62000:10.900,100000:17.580,187000:32.874,625000:109.870,1875000:329.608};
   const vertex=vertexProduct.variations.filter(v=>{
-   const price=Number(v.customer_price_inr),cost=Number(v.reseller_price_usdt);
+   const price=Number(v.customer_price_inr),cost=Number(v.reseller_price_usdt??v.reseller_price??vertexKnownUsd[amount(v)]);
    const status=String(v.stock_status||v.status||"").toLowerCase().replace(/[\\s-]+/g,"_");
    const stock=v.stock_quantity??v.stock,qty=stock===null||stock===undefined||stock===""?null:Number(stock);
    return Number.isFinite(price)&&price>0&&Number.isFinite(cost)&&cost>0&&v.in_stock!==false&&
     !["outofstock","out_of_stock","sold_out","unavailable","disabled","inactive"].includes(status)&&
     !(qty!==null&&Number.isFinite(qty)&&qty<=0&&v.in_stock!==true);
-  }).map(v=>({...v,_supplier:"vertex",_vertexProductId:"138",variation_id:String(v.id??v.variation_id??"")}));
+  }).map(v=>({...v,_supplier:"vertex",_vertexProductId:"138",_vertexCostUsd:Number(v.reseller_price_usdt??v.reseller_price??vertexKnownUsd[amount(v)]),variation_id:String(v.id??v.variation_id??"")}));
   for(const v of vertex){
    const n=amount(v);if(n===Number.MAX_SAFE_INTEGER)continue;
-   const j=byAmount.get(n),jCost=jubalyUsd[n],vCost=Number(v.reseller_price_usdt);
+   const j=byAmount.get(n),jCost=jubalyUsd[n],vCost=Number(v._vertexCostUsd);
    // Keep the cheaper in-stock supplier for the same denomination. If Jubaly has no exact package, use Vertex.
    if(!j||!Number.isFinite(jCost)||vCost<jCost)byAmount.set(n,v);
   }
