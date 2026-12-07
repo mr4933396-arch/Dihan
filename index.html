@@ -670,9 +670,9 @@ async function mergeImoSupplierPackages(product){
  return product;
 }
 async function mergeChametSupplierPackages(product){
- if(String(product?.id)!=="1077201"&&!/\\bchamet\\b/i.test(String(product?.name||"")))return product;
+ if(String(product?.id)!=="1077201"&&!/\bchamet\b/i.test(String(product?.name||"")))return product;
  const available=(v)=>{
-  const price=Number(v.customer_price_inr),status=String(v.stock_status||v.status||"").toLowerCase().replace(/[\\s-]+/g,"_");
+  const price=Number(v.customer_price_inr),status=String(v.stock_status||v.status||"").toLowerCase().replace(/[\s-]+/g,"_");
   const stock=v.stock_quantity??v.stock,qty=stock===null||stock===undefined||stock===""?null:Number(stock);
   return Number.isFinite(price)&&price>0&&v.enabled!==false&&v.purchasable!==false&&v.in_stock!==false&&
    !["outofstock","out_of_stock","sold_out","unavailable","disabled","inactive"].includes(status)&&
@@ -809,7 +809,7 @@ function openJubalyProduct(id,displayImage="",forceRefresh=false){
  jubalyOpenedProductId=key;jubalyDisplayImage=displayImage||"";jubalyChosen=null;jubalyCurrent=null;current=null;
  catalogView.classList.add("hidden");document.getElementById("hero").classList.add("hidden");detailView.classList.remove("hidden");
  const box=document.getElementById("detailContent");
- const saved=jubalyDetailCache.get(key)||readSavedJubalyDetail(key);
+ const saved=key==="1077201"?null:(jubalyDetailCache.get(key)||readSavedJubalyDetail(key));
  if(saved){
   jubalyDetailCache.set(key,saved);applyJubalyProduct(saved.product);
   showJubalyLoadNotice("Saved packages shown instantly. Checking the latest supplier prices… / সংরক্ষিত প্যাকেজ দেখানো হচ্ছে, নতুন দাম যাচাই চলছে…");
@@ -822,7 +822,7 @@ function openJubalyProduct(id,displayImage="",forceRefresh=false){
   mergeSupplierPackages(product).then(merged=>{if(jubalyOpenedProductId===key)applyJubalyProduct(merged);}).catch(error=>{if(jubalyOpenedProductId===key)showJubalyLoadNotice("Vertex-এর ছোট IMO প্যাকেজ এখন যাচাই করা যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন। "+(error.message||""));});
  }).catch(error=>{
   if(jubalyOpenedProductId!==key)return;
-  const latest=jubalyDetailCache.get(key)||readSavedJubalyDetail(key);
+  const latest=key==="1077201"?null:(jubalyDetailCache.get(key)||readSavedJubalyDetail(key));
   if(latest){
    applyJubalyProduct(latest.product);
    showJubalyLoadNotice("Showing the last saved packages. Live supplier refresh is temporarily unavailable; try refresh again shortly. / আগের সংরক্ষিত প্যাকেজ দেখানো হচ্ছে।");
