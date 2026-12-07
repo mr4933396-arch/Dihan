@@ -836,12 +836,12 @@ function openJubalyProduct(id,displayImage="",forceRefresh=false){
 }
 function renderJubalyDetail(){
  const p=jubalyCurrent;if(!p)return;
- const variations=Array.isArray(p.variations)?p.variations:[];
+ const variations=(Array.isArray(p.variations)?p.variations:[]).filter(v=>v&&v._supplier==="vertex");
  const hasVariationPackages=String(p.type||"").toLowerCase()==="variable"&&variations.length>0;
  if(!hasVariationPackages&&(unavailableStock(p)||p.purchasable===false||p.api_orderable===false)){
   document.getElementById("detailContent").innerHTML='<div class="detail-panel"><h2>Currently unavailable / আপাতত অর্ডার বন্ধ</h2><p>This product cannot currently be ordered through Jubaly. / এই প্রোডাক্টটি এখন অর্ডার করা যাচ্ছে না।</p></div>';return;
  }
- let fields=Array.isArray(p.required_fields)&&p.required_fields.length?p.required_fields:Array.isArray(p.checkout_fields)?p.checkout_fields:[];let chosen=jubalyChosen;
+ let fields=Array.isArray(p.required_fields)&&p.required_fields.length?p.required_fields:Array.isArray(p.checkout_fields)?p.checkout_fields:[];let chosen=jubalyChosen&&jubalyChosen._supplier==="vertex"?jubalyChosen:null;jubalyChosen=chosen;
  document.getElementById("detailContent").innerHTML=
   '<div class="detail-head"><div class="detail-icon"><img src="'+safeText(resolveProductImage(p)||jubalyDisplayImage)+'" alt="'+safeText(p.name)+'" onerror="this.style.display=\'none\';this.parentElement.textContent=\'🎮\'"></div><div><small style="color:var(--cyan)">WS TOP UP</small><h1>'+safeText(p.name)+'</h1></div></div>'+
   '<div class="detail-panel"><h2>1. Select a Package / প্যাকেজ নির্বাচন করুন</h2><div class="packages" id="jubalyPackages"></div></div>'+
@@ -914,6 +914,7 @@ function renderJubalyDetail(){
   }
  }
  async function submitOrder(country,values,manual,paymentMethod,requestId){
+  if(!chosen||chosen._supplier!=="vertex")throw new Error("Jubaly packages are temporarily disabled. Only Vertex packages can be ordered right now.");
   const price=saleINR(chosen);if(price===null)throw new Error("A reliable price is unavailable for this package.");
   const account=Object.values(values).join(" | ")||"No account details required";
   const isVertex=chosen._supplier==="vertex";
