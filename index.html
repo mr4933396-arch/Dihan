@@ -209,7 +209,7 @@ img,video,iframe{max-width:100%}
   .info strong{font-size:11px}
 }
 
-</style>
+.digital-empty{max-width:760px;margin:20px auto 28px;padding:clamp(22px,5vw,38px);border:1px solid #2b5875;border-radius:18px;background:radial-gradient(circle at 50% 0%,#1a4561 0,transparent 58%),linear-gradient(145deg,#142840,#0b192a);text-align:center;box-shadow:0 18px 45px #0005}.digital-empty-icon{width:68px;height:68px;margin:0 auto 14px;border-radius:20px;display:grid;place-items:center;background:#0b263b;border:1px solid #34718e;color:var(--cyan);font-size:32px}.digital-empty h3{margin:0 0 9px;color:var(--white);font-size:clamp(19px,3vw,25px)}.digital-empty p{max-width:540px;margin:0 auto;color:var(--muted);font-size:13px;line-height:1.7}.digital-empty .tag{display:inline-block;margin-top:15px;color:#9de8ff;border-color:#1f5877;background:#10324a}@media(max-width:580px){.digital-empty{margin:14px 0 22px;padding:24px 17px;border-radius:14px}.digital-empty-icon{width:58px;height:58px;font-size:28px}}\n</style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"Organization","name":"WS TOP UP","url":"https://top-up-pozn.onrender.com/","logo":"https://top-up-pozn.onrender.com/ws-top-up-logo.png","description":"Online store for game top-ups, diamonds, social app coins, gift cards and digital subscriptions.","contactPoint":{"@type":"ContactPoint","telephone":"+91-7814003979","contactType":"customer support","availableLanguage":["English","Bengali"]},"sameAs":["https://t.me/WSTopUpOfficial"]}
 </script>
@@ -322,6 +322,7 @@ img,video,iframe{max-width:100%}
 <button class="chip" data-cat="social">Social Apps / সোশ্যাল অ্যাপ</button>
 <button class="chip" data-cat="gift">Gift Cards / গিফট কার্ড</button>
 <button class="chip" data-cat="subs">Subscriptions / সাবস্ক্রিপশন</button>
+<button class="chip" data-cat="digital">Digital Products / ডিজিটাল পণ্য</button>
 </div>
 <div class="product-count" id="productCount"></div>
 <div class="grid" id="grid"></div>
@@ -531,6 +532,11 @@ function draw(){
   const sectionOrder={social:0,games:1,subs:2,gift:3};
   return (sectionOrder[a.cat]??9)-(sectionOrder[b.cat]??9)||popularRank(a)-popularRank(b)||a.originalIndex-b.originalIndex;
  });
+ if(cat==="digital"){
+  grid.innerHTML='<section class="digital-empty" aria-labelledby="digitalEmptyTitle"><div class="digital-empty-icon" aria-hidden="true">✦</div><h3 id="digitalEmptyTitle">Digital Products / ডিজিটাল পণ্য</h3><p>এখানে বৈধ ডিজিটাল সফটওয়্যার, টুল ও সাবস্ক্রিপশনের প্যাকেজ সাজানো হবে। যাচাই করা পণ্য, সঠিক দাম ও ডেলিভারি তথ্য নিশ্চিত না হওয়া পর্যন্ত কোনো প্যাকেজ বা মূল্য দেখানো হবে না।</p><span class="tag">NEW COLLECTION · COMING SOON</span></section>';
+  document.getElementById("productCount").textContent="Digital Products · প্যাকেজ শিগগিরই যোগ করা হবে";
+  return;
+ }
  const renderEntryCard=(entry)=>entry.kind==="old"?makeOldCard(entry.item):entry.kind==="new"?makeNewCard(entry.item):makeJubalyCard(entry.item);
  // Customer storefront discovery rows: curated popular products and the customer's recent views.
  if(cat==="all"&&!q){
