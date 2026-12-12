@@ -536,34 +536,36 @@ function draw(){
  if(cat==="all"&&!q){
   const featuredRank=(entry)=>{
    const name=String(entry.item.name||entry.item[1]||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-   const featured=[/\bimo\b/,/\bfree\s*fire\b/,/\bpubg\b/,/\bbigo\b/,/\bchamet\b|\bchat\s*meet\b/,/\bpoppo\b|\bpippo\b/];
+   const featured=[
+    /\bfree\s*fire\b/,
+    /\bpubg\b/,
+    /\bbgmi\b/,
+    /\bmobile legends\b|\bmlbb\b/,
+    /\befootball\b|\be football\b/,
+    /\bfc mobile\b/,
+    /\bclash of clans\b/,
+    /\bimo\b/,
+    /\bbigo\b/,
+    /\bpoppo\b/,
+    /\bchamet\b|\bchat meet\b/
+   ];
    const rank=featured.findIndex(rx=>rx.test(name));
    return rank<0?10000:rank;
   };
-  // Show exactly one product for each requested brand, in the requested order.
-  // Never let regional variants (for example multiple Free Fire country products)
-  // occupy several slots in the Popular Picks row.
+  // Put one card for each priority product first; all remaining products stay below.
   const popular=[];
-  for(let rank=0;rank<6;rank++){
+  for(let rank=0;rank<11;rank++){
    const match=entries
     .filter(entry=>featuredRank(entry)===rank)
     .sort((a,b)=>popularRank(a)-popularRank(b)||a.originalIndex-b.originalIndex)[0];
    if(match)popular.push(match);
   }
+  const popularSet=new Set(popular);
   if(popular.length){
    const section=document.createElement("section");section.className="catalog-section discovery-section";
    const heading=document.createElement("h3");heading.textContent="POPULAR PICKS / জনপ্রিয় প্রোডাক্ট";section.appendChild(heading);
    const cards=document.createElement("div");cards.className="section-grid";popular.forEach(entry=>cards.appendChild(renderEntryCard(entry)));section.appendChild(cards);grid.appendChild(section);
   }
-  try{
-   const viewed=JSON.parse(localStorage.getItem("ws_topup_recent_views")||"[]");
-   const recent=(Array.isArray(viewed)?viewed:[]).map(id=>entries.find(entry=>String(entry.item.id||entry.item[0])===String(id))).filter(Boolean).slice(0,4);
-   if(recent.length){
-    const section=document.createElement("section");section.className="catalog-section discovery-section";
-    const heading=document.createElement("h3");heading.textContent="RECENTLY VIEWED / সম্প্রতি দেখা";section.appendChild(heading);
-    const cards=document.createElement("div");cards.className="section-grid";recent.forEach(entry=>cards.appendChild(renderEntryCard(entry)));section.appendChild(cards);grid.appendChild(section);
-   }
-  }catch(_){}
  }
  const order=["social","games","subs","gift"],labels={social:"SOCIAL MEDIA",games:"GAMING",gift:"GIFT CARDS",subs:"SUBSCRIPTIONS"},counts={social:0,games:0,gift:0,subs:0};
  entries.forEach(x=>counts[x.cat]=(counts[x.cat]||0)+1);
@@ -572,9 +574,22 @@ function draw(){
   const section=document.createElement("section");section.className="catalog-section";
   const heading=document.createElement("h3");heading.textContent=labels[group];section.appendChild(heading);
   const cards=document.createElement("div");cards.className="section-grid";
-  entries.filter(x=>x.cat===group).forEach(x=>cards.appendChild(x.kind==="old"?makeOldCard(x.item):x.kind==="new"?makeNewCard(x.item):makeJubalyCard(x.item)));
+  entries.filter(x=>x.cat===group&&!popularSet.has(x)).forEach(x=>cards.appendChild(x.kind==="old"?makeOldCard(x.item):x.kind==="new"?makeNewCard(x.item):makeJubalyCard(x.item)));
   section.appendChild(cards);grid.appendChild(section);
  }
+ try{
+  const viewed=JSON.parse(localStorage.getItem("ws_topup_recent_views")||"[]");
+  const recent=(Array.isArray(viewed)?viewed:[])
+   .map(id=>entries.find(entry=>String(entry.item.id||entry.item[0])===String(id)))
+   .filter(entry=>entry&&!popularSet.has(entry)).slice(0,4);
+  if(recent.length){
+   const section=document.createElement("section");section.className="catalog-section discovery-section";
+   const heading=document.createElement("h3");heading.textContent="RECENTLY VIEWED / সম্প্রতি দেখা";section.appendChild(heading);
+   const cards=document.createElement("div");cards.className="section-grid";
+   recent.forEach(entry=>cards.appendChild(renderEntryCard(entry)));
+   section.appendChild(cards);grid.appendChild(section);
+  }
+ }catch(_){}
  document.getElementById("productCount").textContent=entries.length+" products available";
 }
 const CATALOG_CACHE_KEY="ws_topup_catalog_v2";
