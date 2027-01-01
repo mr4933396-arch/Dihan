@@ -563,11 +563,12 @@ async function submitLicenseOrder(order: any) {
     const groups = Array.isArray(catalog?.data?.groups) ? catalog.data.groups : [];
     const variant = groups.flatMap((g:any) => Array.isArray(g?.products) ? g.products : [])
       .find((v:any) => String(v?.id ?? "") === variantId);
-    if (!variant || variant.in_stock !== true || String(variant.product_status || "Online").toLowerCase() !== "online")
+    if (!variant || String(variant.product_status || "Online").trim().toLowerCase() !== "online")
       throw new Error("License package is no longer available from supplier");
-    const stockRaw = variant.stock_count;
+    const stockRaw = variant.stock_count ?? variant.stock_quantity ?? variant.stock;
     const stock = stockRaw === null || stockRaw === undefined || stockRaw === "" ? null : Number(stockRaw);
-    if (stock !== null && Number.isFinite(stock) && stock < quantity)
+    if ((stock !== null && Number.isFinite(stock) && stock < quantity) ||
+        (variant.in_stock === false && stock === null))
       throw new Error("Supplier does not have enough license stock for this quantity");
     const supplierCost = Number(variant.price);
     const fx = await licenseFx(String(balance?.currency || ""));
@@ -776,8 +777,9 @@ Deno.serve(async (req: Request) => {
         const status = String(licenseVariant.product_status || "Online").trim().toLowerCase();
         const stockRaw = licenseVariant.stock_count;
         const stock = stockRaw === null || stockRaw === undefined || stockRaw === "" ? null : Number(stockRaw);
-        if (licenseVariant.in_stock !== true || status !== "online" ||
-            (stock !== null && Number.isFinite(stock) && stock < licenseQuantity))
+        if (status !== "online" ||
+            (stock !== null && Number.isFinite(stock) && stock < licenseQuantity) ||
+            (licenseVariant.in_stock === false && stock === null))
           return response({ error: "Selected license package is currently out of stock. Refresh the catalog." }, 409);
         if (licenseApiVersion === "V1" && licenseVariant.supports_v1 !== true)
           return response({ error: "This license package does not support V1 delivery." }, 409);
