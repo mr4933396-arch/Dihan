@@ -497,14 +497,15 @@ function makeNewCard(p){
 function makeLicenseCard(p){
  const a=document.createElement("article");a.className="card";
  const count=(Array.isArray(p.products)?p.products:[]).length;
- a.innerHTML='<div class="art"><span class="emoji">🔑</span></div><div class="info"><span class="label">LICENSE KEYS</span><br><strong>'+safeText(p.name)+'</strong><div class="stars">★ WS TOP UP</div><small>'+count+' live packages · price & stock checked</small><small>View packages & order →</small></div>';
+ const meta=[...(p.applications||[]),...(p.devices||[])].join(" · ");
+ a.innerHTML='<div class="art"><span class="emoji">🔑</span></div><div class="info"><span class="label">LICENSE KEYS</span><br><strong>'+safeText(p.name)+'</strong><div class="stars">★ WS TOP UP</div><small>'+safeText(meta||"Software License")+'</small><small>'+count+' live packages · price & stock checked</small><small>View packages & order →</small></div>';
  a.addEventListener("click",()=>openLicenseProduct(p.id));
  return a;
 }
 function openLicenseProduct(id){
  const group=licenseProducts.find(x=>String(x.id)===String(id));if(!group)return;
  jubalyOpenedProductId="license:"+String(id);jubalyDisplayImage="";jubalyChosen=null;current=null;
- jubalyCurrent={id:String(id),name:group.name,type:"variable",purchasable:true,api_orderable:true,in_stock:true,required_fields:[],variations:(group.products||[]).map(v=>({
+ jubalyCurrent={id:String(id),name:group.name+(group.devices?.length?" · "+group.devices.join(" / "):""),type:"variable",purchasable:true,api_orderable:true,in_stock:true,required_fields:[],variations:(group.products||[]).map(v=>({
   id:String(v.id),sku:String(v.id),label:String(v.name||"License"),name:String(v.name||"License"),
   customer_price_inr:Number(v.price_inr),in_stock:v.in_stock===true,enabled:v.in_stock===true,
   purchasable:v.in_stock===true,stock_status:v.product_status==="Online"?"instock":"outofstock",
@@ -521,7 +522,7 @@ async function loadLicenseCatalog(){
   if(!response.ok||!result.ok||!Array.isArray(result.groups))throw new Error(result.error||"License catalog unavailable");
   licenseCatalogError="";
   licenseProducts=result.groups.filter(g=>Array.isArray(g.products)&&g.products.length).map((g,i)=>({
-   id:"license-group-"+i,name:String(g.group_name||"Digital License"),cat:"digital",products:g.products
+   id:"license-group-"+i,name:String(g.group_name||"Digital License"),cat:"digital",applications:Array.isArray(g.applications)?g.applications:[],devices:Array.isArray(g.devices)?g.devices:[],products:g.products
   }));
   draw();
  }catch(error){
