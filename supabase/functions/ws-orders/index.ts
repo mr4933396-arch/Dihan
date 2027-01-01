@@ -85,6 +85,39 @@ async function famGatewayRequest(path: string, init: RequestInit = {}) {
   return data;
 }
 
+async function licenseRequest(method: string, path: string, body: any = null) {
+  const token = Deno.env.get("LICENSE_API_KEY")?.trim();
+  if (!token) throw new Error("License API key is not configured");
+  const res = await fetch("https://licensemanager.site/api/v1/" + path, {
+    method,
+    headers: {
+      "Authorization": "Bearer " + token,
+      "Accept": "application/json",
+      ...(body === null ? {} : { "Content-Type": "application/json" })
+    },
+    body: body === null ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(25000),
+    cache: "no-store"
+  });
+  const raw = await res.text();
+  let data: any = {};
+  try { data = raw ? JSON.parse(raw) : {}; }
+  catch { throw new Error("License supplier returned invalid JSON (HTTP " + res.status + ")"); }
+  if (!res.ok || data?.ok === false) {
+    const message = String(data?.error?.message || data?.error || data?.message || "License supplier request failed");
+    throw new Error(message.slice(0, 220));
+  }
+  return data;
+}
+async function licenseFx(currency: string) {
+  const code = String(currency || "").toUpperCase();
+  if (code === "INR") return 1;
+  const fx = await getUsdReferenceRates();
+  if (code === "USD") return fx.usd_to_inr;
+  if (code === "BDT") return fx.usd_to_inr / fx.usd_to_bdt;
+  throw new Error("Unsupported license supplier wallet currency");
+}
+
 function jubalyHex(bytes: ArrayBuffer) {
   return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
@@ -493,7 +526,83 @@ async function refreshVertexOrder(order: any) {
   }
 }
 
+async function submitLicenseOrder(order: any) {
+  if (!order?.license_product_id || order.payment_status !== "paid") return order;
+  if (["cancelled","completed"].includes(String(order.order_status || "").toLowerCase())) return order;
+  if (order.license_generation_status === "generated" || order.license_generation_status === "submitting" ||
+      order.license_generation_status === "submission_failed") return order;
+
+  const params = new URLSearchParams({
+    id: "eq." + String(order.id),
+    license_generation_status: "is.null",
+    payment_status: "eq.paid",
+    order_status: "not.in.(cancelled,completed)"
+  });
+  const claim = await fetch(baseUrl + "/rest/v1/orders?" + params.toString(), {
+    method: "PATCH",
+    headers: dbHeaders("return=representation"),
+    body: JSON.stringify({
+      license_generation_status: "submitting",
+      order_status: "processing",
+      updated_at: new Date().toISOString()
+    })
+  });
+  const claimedRows = await claim.json().catch(() => null);
+  if (!claim.ok) throw new Error("Could not reserve license generation for this paid order");
+  if (!Array.isArray(claimedRows) || !claimedRows[0]) return order;
+  order = claimedRows[0];
+
+  try {
+    const quantity = Number(order.license_quantity || 1);
+    const variantId = String(order.license_product_id || "");
+    const apiVersion = String(order.license_api_version || "V2").toUpperCase();
+    if (!/^\d+$/.test(variantId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100)
+      throw new Error("Saved license order details are invalid");
+    const balance = await licenseRequest("GET", "balance.php");
+    const catalog = await licenseRequest("GET", "catalog.php");
+    const groups = Array.isArray(catalog?.data?.groups) ? catalog.data.groups : [];
+    const variant = groups.flatMap((g:any) => Array.isArray(g?.products) ? g.products : [])
+      .find((v:any) => String(v?.id ?? "") === variantId);
+    if (!variant || variant.in_stock !== true || String(variant.product_status || "Online").toLowerCase() !== "online")
+      throw new Error("License package is no longer available from supplier");
+    const stockRaw = variant.stock_count;
+    const stock = stockRaw === null || stockRaw === undefined || stockRaw === "" ? null : Number(stockRaw);
+    if (stock !== null && Number.isFinite(stock) && stock < quantity)
+      throw new Error("Supplier does not have enough license stock for this quantity");
+    const supplierCost = Number(variant.price);
+    const fx = await licenseFx(String(balance?.currency || ""));
+    const supplierTotal = supplierCost * quantity;
+    const balanceAmount = Number(balance?.balance);
+    if (!Number.isFinite(supplierCost) || supplierCost <= 0 || !Number.isFinite(balanceAmount) || balanceAmount < supplierTotal)
+      throw new Error("License supplier wallet balance is insufficient or could not be verified");
+
+    const payload: any = { product_id: Number(variantId), quantity, api_version: apiVersion };
+    if (apiVersion === "V1" && order.license_android_id) payload.android_id = String(order.license_android_id);
+    const generated = await licenseRequest("POST", "generate.php", payload);
+    const keys = Array.isArray(generated?.data?.keys) ? generated.data.keys : [];
+    if (keys.length !== quantity || keys.some((k:any) => typeof k !== "string" || !k.trim()))
+      throw new Error("License supplier did not return the expected number of keys");
+    const charged = Number(generated?.data?.amount_charged);
+    return await updateOrder(order.id, {
+      license_generation_status: "generated",
+      license_keys: keys,
+      license_amount_charged: Number.isFinite(charged) ? charged : supplierTotal,
+      license_error: null,
+      order_status: "completed"
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "License generation failed";
+    console.error("License supplier generation failed for local order", order.id, message);
+    return await updateOrder(order.id, {
+      license_generation_status: "submission_failed",
+      license_error: message.slice(0, 240),
+      order_status: "processing"
+    });
+  }
+}
+
 async function fulfillPaidOrder(order: any) {
+  if (order?.license_product_id) return await submitLicenseOrder(order);
   if (order?.vertex_product_id) return order.vertex_order_id ? await refreshVertexOrder(order) : await submitVertexOrder(order);
   if (order?.jubaly_product_id) return order.jubaly_order_id ? await refreshJubalyOrder(order) : await submitJubalyOrder(order);
   return order;
@@ -582,7 +691,8 @@ Deno.serve(async (req: Request) => {
       let amount = Number(b.amount);
       const isJubaly = String(b.product_key).startsWith("jubaly:");
       const isVertex = String(b.product_key).startsWith("vertex:");
-      if (!isJubaly && !isVertex) {
+      const isLicense = String(b.product_key).startsWith("license:");
+      if (!isJubaly && !isVertex && !isLicense) {
         return response({ error: "This product is not connected to a verified live supplier listing." }, 409);
       }
 
@@ -639,6 +749,52 @@ Deno.serve(async (req: Request) => {
         const serverPrice = Math.ceil(supplierInr * ((isImoProduct || isChametProduct) ? 1.05 : 1.10));
         if (!Number.isFinite(amount) || Math.abs(amount-serverPrice)>1)
           return response({ error: "Jubaly package price changed. Refresh and try again." }, 409);
+        amount = serverPrice;
+      }
+      let licenseVariant: any = null;
+      let licenseQuantity = 1;
+      let licenseApiVersion = "V2";
+      if (isLicense) {
+        const variantId = String(b.license_product_id || "");
+        if (!/^\d+$/.test(variantId) || String(b.product_key) !== "license:" + variantId)
+          return response({ error: "Invalid license product or package ID." }, 400);
+        licenseQuantity = Number(b.license_quantity ?? 1);
+        if (!Number.isInteger(licenseQuantity) || licenseQuantity < 1 || licenseQuantity > 100)
+          return response({ error: "License quantity must be between 1 and 100." }, 400);
+        licenseApiVersion = String(b.license_api_version || "V2").toUpperCase();
+        if (!["V1","V2"].includes(licenseApiVersion))
+          return response({ error: "Invalid license API version." }, 400);
+        const [catalog, balance] = await Promise.all([
+          licenseRequest("GET", "catalog.php"),
+          licenseRequest("GET", "balance.php")
+        ]);
+        const groups = Array.isArray(catalog?.data?.groups) ? catalog.data.groups : [];
+        licenseVariant = groups.flatMap((g:any) => Array.isArray(g?.products) ? g.products : [])
+          .find((v:any) => String(v?.id ?? "") === variantId);
+        if (!licenseVariant)
+          return response({ error: "This license package is no longer listed by the live supplier." }, 409);
+        const status = String(licenseVariant.product_status || "Online").trim().toLowerCase();
+        const stockRaw = licenseVariant.stock_count;
+        const stock = stockRaw === null || stockRaw === undefined || stockRaw === "" ? null : Number(stockRaw);
+        if (licenseVariant.in_stock !== true || status !== "online" ||
+            (stock !== null && Number.isFinite(stock) && stock < licenseQuantity))
+          return response({ error: "Selected license package is currently out of stock. Refresh the catalog." }, 409);
+        if (licenseApiVersion === "V1" && licenseVariant.supports_v1 !== true)
+          return response({ error: "This license package does not support V1 delivery." }, 409);
+        if (licenseApiVersion === "V2" && licenseVariant.supports_v2 !== true)
+          return response({ error: "This license package does not support V2 delivery." }, 409);
+        const androidId = String(b.license_android_id || "").trim();
+        if (licenseApiVersion === "V1" && licenseVariant.requires_android_id === true && !androidId)
+          return response({ error: "Android ID is required for this V1 license package." }, 400);
+        const supplierCost = Number(licenseVariant.price);
+        const currency = String(balance?.currency || "").toUpperCase();
+        const fx = await licenseFx(currency);
+        if (!Number.isFinite(supplierCost) || supplierCost <= 0 || !Number.isFinite(fx) || fx <= 0)
+          return response({ error: "License supplier price or currency could not be verified." }, 502);
+        const unitRetailInr = Math.ceil(supplierCost * fx * 1.10);
+        const serverPrice = unitRetailInr * licenseQuantity;
+        if (!Number.isFinite(amount) || Math.abs(amount - serverPrice) > 1)
+          return response({ error: "License package price changed. Refresh and try again." }, 409);
         amount = serverPrice;
       }
       if (!Number.isFinite(amount) || amount < 1 || amount > 1000000) {
@@ -712,7 +868,13 @@ Deno.serve(async (req: Request) => {
         vertex_checkout_fields: isVertex ? (b.vertex_checkout_fields ?? {}) : null,
         jubaly_product_id: isJubaly ? String(b.jubaly_product_id) : null,
         jubaly_variation_id: isJubaly ? String(b.jubaly_variation_id) : null,
-        jubaly_checkout_fields: isJubaly ? normalizeJubalyMetadata(b.jubaly_product_id, b.country, b.jubaly_checkout_fields ?? {}) : null
+        jubaly_checkout_fields: isJubaly ? normalizeJubalyMetadata(b.jubaly_product_id, b.country, b.jubaly_checkout_fields ?? {}) : null,
+        license_product_id: isLicense ? String(b.license_product_id) : null,
+        license_quantity: isLicense ? licenseQuantity : 1,
+        license_api_version: isLicense ? licenseApiVersion : null,
+        license_android_id: isLicense ? String(b.license_android_id || "").trim() || null : null,
+        license_generation_status: null,
+        license_variant_name: isLicense ? String(licenseVariant?.name || b.package_name).slice(0,120) : null
       };
       if (isWalletPayment) {
         if (!customerId) return response({ error: "Wallet দিয়ে অর্ডার করতে Login করতে হবে।" }, 401);
@@ -743,6 +905,7 @@ Deno.serve(async (req: Request) => {
           payment_status: fulfilled.payment_status,
           order_status: fulfilled.order_status,
           jubaly_order_status: fulfilled.jubaly_order_status,
+          license_generation_status: fulfilled.license_generation_status,
           vertex_order_status: fulfilled.vertex_order_status,
           wallet_balance_paise: walletResult.balance_paise,
           message: "Wallet payment received. Supplier order status is being updated."
@@ -833,7 +996,7 @@ Deno.serve(async (req: Request) => {
       }
       const token = url.searchParams.get("ref") || url.pathname.split("/").filter(Boolean).pop();
       if (!token || !/^[a-f0-9]{36}$/.test(token)) return response({ error: "Order not found" }, 404);
-      const r = await fetch(`${baseUrl}/rest/v1/orders?select=id,product_name,package_name,amount_paise,payment_status,order_status,created_at,country,famgateway_order_id,famgateway_status,vertex_order_status,vertex_order_id,vertex_error,vertex_product_id,vertex_variation_id,vertex_client_ref,vertex_checkout_fields,jubaly_product_id,jubaly_variation_id,jubaly_client_order_no,jubaly_order_id,jubaly_order_status,jubaly_error,jubaly_checkout_fields&public_token=eq.${token}&limit=1`, {
+      const r = await fetch(`${baseUrl}/rest/v1/orders?select=id,product_name,package_name,amount_paise,payment_status,order_status,created_at,country,famgateway_order_id,famgateway_status,vertex_order_status,vertex_order_id,vertex_error,vertex_product_id,vertex_variation_id,vertex_client_ref,vertex_checkout_fields,jubaly_product_id,jubaly_variation_id,jubaly_client_order_no,jubaly_order_id,jubaly_order_status,jubaly_error,jubaly_checkout_fields,license_product_id,license_quantity,license_api_version,license_android_id,license_generation_status,license_keys,license_amount_charged,license_error,license_variant_name&public_token=eq.${token}&limit=1`, {
         headers: dbHeaders()
       });
       const rows = await r.json().catch(() => null);
@@ -843,7 +1006,7 @@ Deno.serve(async (req: Request) => {
       }
       if (!Array.isArray(rows) || !rows[0]) return response({ error: "Order not found" }, 404);
       let order = rows[0];
-      if (!["cancelled", "completed"].includes(String(order.order_status || "").toLowerCase()) && (order.famgateway_order_id || order.payment_status === "paid") && (order.payment_status !== "paid" || order.vertex_product_id || order.jubaly_product_id)) {
+      if (!["cancelled", "completed"].includes(String(order.order_status || "").toLowerCase()) && (order.famgateway_order_id || order.payment_status === "paid") && (order.payment_status !== "paid" || order.vertex_product_id || order.jubaly_product_id || order.license_product_id)) {
         try {
           order = await verifyFamGatewayOrder(order);
         } catch (error) {
@@ -864,7 +1027,10 @@ Deno.serve(async (req: Request) => {
         vertex_error: order.vertex_error,
         jubaly_order_status: order.jubaly_order_status,
         jubaly_order_id: order.jubaly_order_id,
-        jubaly_error: order.jubaly_error
+        jubaly_error: order.jubaly_error,
+        license_generation_status: order.license_generation_status,
+        license_keys: order.license_keys,
+        license_error: order.license_error
       });
     }
 
