@@ -951,10 +951,12 @@ Deno.serve(async (req: Request) => {
         }, 201);
       }
       try {
-        const created = await famGatewayRequest("/api/create-order", {
+        const created = await famGatewayRequest("/api/create-order.php", {
           method: "POST",
           body: JSON.stringify({
             amount: Number(order.amount_paise) / 100,
+            customer_name: String(order.customer_name || "WS TOP UP Customer").slice(0, 100),
+            customer_phone: String(order.customer_phone || "").replace(/\\D/g, "").slice(-10) || undefined,
             redirect_url: "https://top-up-pozn.onrender.com/order.html?ref=" + publicToken
           })
         });
