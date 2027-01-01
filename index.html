@@ -401,7 +401,7 @@ const newItems=[
 {id:"spotify",image:"./spotify.png",name:"Spotify Premium",cat:"subs",label:"Subscriptions",icon:"🎧",fields:["Account Email (never password)"],packages:[["1 Month",17292],["3 Month",46833]]}
 ];
 
-let cat="all",selected=-1,current=null,jubalyCurrent=null,jubalyDisplayImage="",jubalyChosen=null,jubalyProducts=[],jubalySourceProducts=[],jubalyLoading=false,jubalyFinished=false,licenseProducts=[];
+let cat="all",selected=-1,current=null,jubalyCurrent=null,jubalyDisplayImage="",jubalyChosen=null,jubalyProducts=[],jubalySourceProducts=[],jubalyLoading=false,jubalyFinished=false,licenseProducts=[],licenseCatalogError="";
 let currency=localStorage.getItem("ws_currency")||"INR";
 const grid=document.getElementById("grid");
 const catalogView=document.getElementById("catalogView");
@@ -519,12 +519,14 @@ async function loadLicenseCatalog(){
   const response=await fetch(LICENSE_API+"?action=catalog",{cache:"no-store",signal:AbortSignal.timeout(15000)});
   const result=await response.json();
   if(!response.ok||!result.ok||!Array.isArray(result.groups))throw new Error(result.error||"License catalog unavailable");
+  licenseCatalogError="";
   licenseProducts=result.groups.filter(g=>Array.isArray(g.products)&&g.products.length).map((g,i)=>({
    id:"license-group-"+i,name:String(g.group_name||"Digital License"),cat:"digital",products:g.products
   }));
   draw();
  }catch(error){
   console.warn("License catalog could not be loaded",error);
+  licenseCatalogError=error.message||"License API connection failed";
   licenseProducts=[];draw();
  }
 }
@@ -569,7 +571,7 @@ function draw(){
   return (sectionOrder[a.cat]??9)-(sectionOrder[b.cat]??9)||popularRank(a)-popularRank(b)||a.originalIndex-b.originalIndex;
  });
  if(cat==="digital"&&!licenseProducts.length){
-  grid.innerHTML='<section class="digital-empty" aria-labelledby="digitalEmptyTitle"><div class="digital-empty-icon" aria-hidden="true">✦</div><h3 id="digitalEmptyTitle">Digital Products / ডিজিটাল পণ্য</h3><p>লাইসেন্স প্যাকেজ লোড হচ্ছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।</p><span class="tag">LIVE LICENSE CATALOG</span></section>';
+  grid.innerHTML='<section class="digital-empty" aria-labelledby="digitalEmptyTitle"><div class="digital-empty-icon" aria-hidden="true">✦</div><h3 id="digitalEmptyTitle">Digital Products / ডিজিটাল পণ্য</h3><p>'+safeText(licenseCatalogError||"লাইসেন্স প্যাকেজ লোড হচ্ছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।")+'</p><span class="tag">LIVE LICENSE CATALOG</span></section>';
   document.getElementById("productCount").textContent="License catalog loading…";
   return;
  }
@@ -911,7 +913,7 @@ function renderJubalyDetail(){
  variations.forEach(v=>{
   const price=saleINR(v),rawStock=v.stock_quantity??v.stock,stock=Number(rawStock),b=document.createElement("button");
   b.type="button";b.className="pkg";
-  b.innerHTML='<strong>'+safeText(v.label||v.name||"Package")+'</strong><span>'+(price===null?"Price unavailable / দাম পাওয়া যায়নি":money(price))+'</span>'+(v._supplier?'<small style="display:inline-flex;align-items:center;justify-content:center;margin-top:6px;padding:4px 9px;border-radius:999px;font-size:10px;line-height:1;font-weight:900;letter-spacing:.7px;border:1px solid '+(v._supplier==="vertex"?'rgba(69,216,255,.65)':'rgba(255,193,90,.65)')+';background:'+(v._supplier==="vertex"?'rgba(69,216,255,.13)':'rgba(255,193,90,.13)')+';color:'+(v._supplier==="vertex"?'var(--cyan)':'var(--gold)')+'">'+(v._supplier==="vertex"?"V":"J")+'</small>':'')+'<small style="color:var(--muted)">Stock: '+(v.stock_quantity??v.stock??"Check at order")+'</small>';
+  b.innerHTML='<strong>'+safeText(v.label||v.name||"Package")+'</strong><span>'+(price===null?"Price unavailable / দাম পাওয়া যায়নি":money(price))+'</span>'+(v._supplier?'<small style="display:inline-flex;align-items:center;justify-content:center;margin-top:6px;padding:4px 9px;border-radius:999px;font-size:10px;line-height:1;font-weight:900;letter-spacing:.7px;border:1px solid '+(v._supplier==="vertex"?'rgba(69,216,255,.65)':v._supplier==="license"?'rgba(69,216,255,.65)':'rgba(255,193,90,.65)')+';background:'+(v._supplier==="vertex"?'rgba(69,216,255,.13)':v._supplier==="license"?'rgba(69,216,255,.13)':'rgba(255,193,90,.13)')+';color:'+(v._supplier==="vertex"||v._supplier==="license"?'var(--cyan)':'var(--gold)')+'">'+(v._supplier==="vertex"?"V":v._supplier==="license"?"L":"J")+'</small>':'')+'<small style="color:var(--muted)">Stock: '+(v.stock_quantity??v.stock??"Check at order")+'</small>';
   const status=String(v.stock_status||"").trim().toLowerCase().replace(/[\s-]+/g,"_");
   const out=v.enabled===false||v.purchasable===false||v.in_stock===false||["outofstock","out_of_stock","sold_out","unavailable","not_available","disabled","inactive"].includes(status)||(rawStock!==null&&rawStock!==undefined&&rawStock!==""&&Number.isFinite(stock)&&stock<=0&&v.in_stock!==true);
   b.disabled=price===null||out;b.setAttribute("aria-pressed",String(chosen===v));if(chosen===v)b.classList.add("selected");
