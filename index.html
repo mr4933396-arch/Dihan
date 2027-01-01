@@ -628,7 +628,7 @@ function draw(){
  const order=["social","games","digital"],labels={social:"SOCIAL MEDIA",games:"GAMING",digital:"DIGITAL LICENSES"},counts={social:0,games:0,digital:0};
  entries.forEach(x=>counts[x.cat]=(counts[x.cat]||0)+1);
  for(const group of order){
-  if(!counts[group])continue;
+  if(!counts[group]||(cat==="all"&&!q&&group!=="digital"))continue;
   const section=document.createElement("section");section.className="catalog-section";
   const heading=document.createElement("h3");heading.textContent=labels[group];section.appendChild(heading);
   const cards=document.createElement("div");cards.className="section-grid";
