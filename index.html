@@ -401,13 +401,14 @@ const newItems=[
 {id:"spotify",image:"./spotify.png",name:"Spotify Premium",cat:"subs",label:"Subscriptions",icon:"🎧",fields:["Account Email (never password)"],packages:[["1 Month",17292],["3 Month",46833]]}
 ];
 
-let cat="all",selected=-1,current=null,jubalyCurrent=null,jubalyDisplayImage="",jubalyChosen=null,jubalyProducts=[],jubalySourceProducts=[],jubalyLoading=false,jubalyFinished=false;
+let cat="all",selected=-1,current=null,jubalyCurrent=null,jubalyDisplayImage="",jubalyChosen=null,jubalyProducts=[],jubalySourceProducts=[],jubalyLoading=false,jubalyFinished=false,licenseProducts=[];
 let currency=localStorage.getItem("ws_currency")||"INR";
 const grid=document.getElementById("grid");
 const catalogView=document.getElementById("catalogView");
 const detailView=document.getElementById("detailView");
 const JUBALY_API="https://ghjzqytxqushxvjlvkls.supabase.co/functions/v1/jubaly-catalog";
 const VERTEX_API="https://ghjzqytxqushxvjlvkls.supabase.co/functions/v1/vertex-catalog";
+const LICENSE_API="https://ghjzqytxqushxvjlvkls.supabase.co/functions/v1/license-catalog";
 const ORDERS_API="https://ghjzqytxqushxvjlvkls.supabase.co/functions/v1/ws-orders";
 const SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdoanpxeXR4cXVzaHh2amx2a2xzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyNDY4NDksImV4cCI6MjExMDgyMjg0OX0.6HOxZqQhvzbcq5zzEiLZchfp3t15sJ8qAsOxI-gjhEI";
 async function orderAuthHeaders(){
@@ -493,6 +494,40 @@ function makeNewCard(p){
  a.innerHTML='<div class="art"><img src="'+safeText(p.image)+'" alt="'+safeText(p.name)+'" loading="lazy" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\';"><span class="emoji" style="display:none">'+safeText(p.icon)+'</span></div><div class="info"><span class="label">'+safeText(JUBALY_STATIC_MAP[p.id]?p.label:"Supplier match pending")+'</span><br><strong>'+safeText(p.name)+'</strong><div class="stars">★ WS TOP UP</div><small>'+(JUBALY_STATIC_MAP[p.id]?'Supplier packages load live':p.packages.length+' saved packages · supplier match pending')+'</small><small>View packages & order →</small></div>';
  const supplierId=supplierProductFor(p.id);a.addEventListener("click",()=>supplierId?openJubalyProduct(supplierId,p.image):openSupplierUnavailable(p.name));return a;
 }
+function makeLicenseCard(p){
+ const a=document.createElement("article");a.className="card";
+ const count=(Array.isArray(p.products)?p.products:[]).length;
+ a.innerHTML='<div class="art"><span class="emoji">🔑</span></div><div class="info"><span class="label">LICENSE KEYS</span><br><strong>'+safeText(p.name)+'</strong><div class="stars">★ WS TOP UP</div><small>'+count+' live packages · price & stock checked</small><small>View packages & order →</small></div>';
+ a.addEventListener("click",()=>openLicenseProduct(p.id));
+ return a;
+}
+function openLicenseProduct(id){
+ const group=licenseProducts.find(x=>String(x.id)===String(id));if(!group)return;
+ jubalyOpenedProductId="license:"+String(id);jubalyDisplayImage="";jubalyChosen=null;current=null;
+ jubalyCurrent={id:String(id),name:group.name,type:"variable",purchasable:true,api_orderable:true,in_stock:true,required_fields:[],variations:(group.products||[]).map(v=>({
+  id:String(v.id),sku:String(v.id),label:String(v.name||"License"),name:String(v.name||"License"),
+  customer_price_inr:Number(v.price_inr),in_stock:v.in_stock===true,enabled:v.in_stock===true,
+  purchasable:v.in_stock===true,stock_status:v.product_status==="Online"?"instock":"outofstock",
+  stock_quantity:v.stock_count,requires_android_id:v.requires_android_id===true,
+  supports_v1:v.supports_v1===true,supports_v2:v.supports_v2===true,_supplier:"license"
+ }))};
+ catalogView.classList.add("hidden");document.getElementById("hero").classList.add("hidden");detailView.classList.remove("hidden");
+ renderJubalyDetail();window.scrollTo(0,0);
+}
+async function loadLicenseCatalog(){
+ try{
+  const response=await fetch(LICENSE_API+"?action=catalog",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+  const result=await response.json();
+  if(!response.ok||!result.ok||!Array.isArray(result.groups))throw new Error(result.error||"License catalog unavailable");
+  licenseProducts=result.groups.filter(g=>Array.isArray(g.products)&&g.products.length).map((g,i)=>({
+   id:"license-group-"+i,name:String(g.group_name||"Digital License"),cat:"digital",products:g.products
+  }));
+  draw();
+ }catch(error){
+  console.warn("License catalog could not be loaded",error);
+  licenseProducts=[];draw();
+ }
+}
 function makeJubalyCard(p){
  const a=document.createElement("article");a.className="card";
  const group=classifyJubalyProduct(p),labels={social:"SOCIAL MEDIA",games:"GAMING",subs:"SUBSCRIPTIONS",gift:"GIFT CARDS"};
@@ -510,8 +545,9 @@ function draw(){
  const q=document.getElementById("search").value.toLowerCase().trim();grid.innerHTML="";
  const entries=[];
  jubalyProducts.filter(p=>(cat==="all"||classifyJubalyProduct(p)===cat)&&(p.name||"").toLowerCase().includes(q)).forEach(p=>entries.push({cat:classifyJubalyProduct(p),kind:"jubaly",item:p}));
+ licenseProducts.filter(p=>(cat==="all"||cat==="digital")&&(p.name||"").toLowerCase().includes(q)).forEach(p=>entries.push({cat:"digital",kind:"license",item:p}));
  // Never leave the home page empty: show the original saved 31 products if the live supplier catalog is unavailable.
- if(!entries.length){
+ if(!jubalyProducts.length){
   oldItems.filter(p=>(cat==="all"||p[3]===cat)&&p[1].toLowerCase().includes(q)).forEach(p=>entries.push({cat:p[3],kind:"old",item:p}));
   newItems.filter(p=>(cat==="all"||p.cat===cat)&&p.name.toLowerCase().includes(q)).forEach(p=>entries.push({cat:p.cat,kind:"new",item:p}));
  }
@@ -532,13 +568,14 @@ function draw(){
   const sectionOrder={social:0,games:1,subs:2,gift:3};
   return (sectionOrder[a.cat]??9)-(sectionOrder[b.cat]??9)||popularRank(a)-popularRank(b)||a.originalIndex-b.originalIndex;
  });
- if(cat==="digital"){
-  grid.innerHTML='<section class="digital-empty" aria-labelledby="digitalEmptyTitle"><div class="digital-empty-icon" aria-hidden="true">✦</div><h3 id="digitalEmptyTitle">Digital Products / ডিজিটাল পণ্য</h3><p>এখানে বৈধ ডিজিটাল সফটওয়্যার, টুল ও সাবস্ক্রিপশনের প্যাকেজ সাজানো হবে। যাচাই করা পণ্য, সঠিক দাম ও ডেলিভারি তথ্য নিশ্চিত না হওয়া পর্যন্ত কোনো প্যাকেজ বা মূল্য দেখানো হবে না।</p><span class="tag">NEW COLLECTION · COMING SOON</span></section>';
-  document.getElementById("productCount").textContent="Digital Products · প্যাকেজ শিগগিরই যোগ করা হবে";
+ if(cat==="digital"&&!licenseProducts.length){
+  grid.innerHTML='<section class="digital-empty" aria-labelledby="digitalEmptyTitle"><div class="digital-empty-icon" aria-hidden="true">✦</div><h3 id="digitalEmptyTitle">Digital Products / ডিজিটাল পণ্য</h3><p>লাইসেন্স প্যাকেজ লোড হচ্ছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।</p><span class="tag">LIVE LICENSE CATALOG</span></section>';
+  document.getElementById("productCount").textContent="License catalog loading…";
   return;
  }
- const renderEntryCard=(entry)=>entry.kind==="old"?makeOldCard(entry.item):entry.kind==="new"?makeNewCard(entry.item):makeJubalyCard(entry.item);
+const renderEntryCard=(entry)=>entry.kind==="old"?makeOldCard(entry.item):entry.kind==="new"?makeNewCard(entry.item):entry.kind==="license"?makeLicenseCard(entry.item):makeJubalyCard(entry.item);
  // Customer storefront discovery rows: curated popular products and the customer's recent views.
+ let popularSet=new Set();
  if(cat==="all"&&!q){
   const featuredRank=(entry)=>{
    const name=String(entry.item.name||entry.item[1]||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
@@ -566,21 +603,21 @@ function draw(){
     .sort((a,b)=>popularRank(a)-popularRank(b)||a.originalIndex-b.originalIndex)[0];
    if(match)popular.push(match);
   }
-  const popularSet=new Set(popular);
+  popularSet=new Set(popular);
   if(popular.length){
    const section=document.createElement("section");section.className="catalog-section discovery-section";
    const heading=document.createElement("h3");heading.textContent="POPULAR PICKS / জনপ্রিয় প্রোডাক্ট";section.appendChild(heading);
    const cards=document.createElement("div");cards.className="section-grid";popular.forEach(entry=>cards.appendChild(renderEntryCard(entry)));section.appendChild(cards);grid.appendChild(section);
   }
  }
- const order=["social","games","subs","gift"],labels={social:"SOCIAL MEDIA",games:"GAMING",gift:"GIFT CARDS",subs:"SUBSCRIPTIONS"},counts={social:0,games:0,gift:0,subs:0};
+ const order=["social","games","subs","gift","digital"],labels={social:"SOCIAL MEDIA",games:"GAMING",gift:"GIFT CARDS",subs:"SUBSCRIPTIONS",digital:"DIGITAL LICENSES"},counts={social:0,games:0,gift:0,subs:0,digital:0};
  entries.forEach(x=>counts[x.cat]=(counts[x.cat]||0)+1);
  for(const group of order){
   if(!counts[group])continue;
   const section=document.createElement("section");section.className="catalog-section";
   const heading=document.createElement("h3");heading.textContent=labels[group];section.appendChild(heading);
   const cards=document.createElement("div");cards.className="section-grid";
-  entries.filter(x=>x.cat===group&&!popularSet.has(x)).forEach(x=>cards.appendChild(x.kind==="old"?makeOldCard(x.item):x.kind==="new"?makeNewCard(x.item):makeJubalyCard(x.item)));
+  entries.filter(x=>x.cat===group&&!popularSet.has(x)).forEach(x=>cards.appendChild(x.kind==="old"?makeOldCard(x.item):x.kind==="new"?makeNewCard(x.item):x.kind==="license"?makeLicenseCard(x.item):makeJubalyCard(x.item)));
   section.appendChild(cards);grid.appendChild(section);
  }
  try{
@@ -857,12 +894,12 @@ function openJubalyProduct(id,displayImage="",forceRefresh=false){
 }
 function renderJubalyDetail(){
  const p=jubalyCurrent;if(!p)return;
- const variations=(Array.isArray(p.variations)?p.variations:[]).filter(v=>v&&v._supplier==="vertex");
+ const variations=(Array.isArray(p.variations)?p.variations:[]).filter(v=>v&&(v._supplier==="vertex"||v._supplier==="license"));
  const hasVariationPackages=String(p.type||"").toLowerCase()==="variable"&&variations.length>0;
  if(!hasVariationPackages&&(unavailableStock(p)||p.purchasable===false||p.api_orderable===false)){
   document.getElementById("detailContent").innerHTML='<div class="detail-panel"><h2>Currently unavailable / আপাতত অর্ডার বন্ধ</h2><p>This product cannot currently be ordered through Jubaly. / এই প্রোডাক্টটি এখন অর্ডার করা যাচ্ছে না।</p></div>';return;
  }
- let fields=Array.isArray(p.required_fields)&&p.required_fields.length?p.required_fields:Array.isArray(p.checkout_fields)?p.checkout_fields:[];let chosen=jubalyChosen&&jubalyChosen._supplier==="vertex"?jubalyChosen:null;jubalyChosen=chosen;
+ let fields=Array.isArray(p.required_fields)&&p.required_fields.length?p.required_fields:Array.isArray(p.checkout_fields)?p.checkout_fields:[];let chosen=jubalyChosen&&(jubalyChosen._supplier==="vertex"||jubalyChosen._supplier==="license")?jubalyChosen:null;jubalyChosen=chosen;
  document.getElementById("detailContent").innerHTML=
   '<div class="detail-head"><div class="detail-icon"><img src="'+safeText(resolveProductImage(p)||jubalyDisplayImage)+'" alt="'+safeText(p.name)+'" onerror="this.style.display=\'none\';this.parentElement.textContent=\'🎮\'"></div><div><small style="color:var(--cyan)">WS TOP UP</small><h1>'+safeText(p.name)+'</h1></div></div>'+
   '<div class="detail-panel"><h2>1. Select a Package / প্যাকেজ নির্বাচন করুন</h2><div class="packages" id="jubalyPackages"></div></div>'+
@@ -883,7 +920,7 @@ function renderJubalyDetail(){
  });
  function buildJubalyFields(){
   const holder=document.getElementById("jubalyFields");holder.innerHTML="";
-  const activeFields=chosen?._supplier==="vertex"?(Array.isArray(p.vertexCheckoutFields)?p.vertexCheckoutFields:[]):fields;
+  const activeFields=chosen?._supplier==="vertex"?(Array.isArray(p.vertexCheckoutFields)?p.vertexCheckoutFields:[]):chosen?._supplier==="license"?(chosen.requires_android_id&&!chosen.supports_v2?[{key:"android_id",label:"Android ID",required:true}]:[]):fields;
   const isIMO=/\bimo\b/i.test(String(p.name||""));
   const fieldInfo=f=>({key:String(f.key||f.name||f.slug||""),label:String(f.label||f.name||f.title||f.key||"")});
   const role=(f)=>{
@@ -935,13 +972,14 @@ function renderJubalyDetail(){
   }
  }
  async function submitOrder(country,values,manual,paymentMethod,requestId){
-  if(!chosen||chosen._supplier!=="vertex")throw new Error("Jubaly packages are temporarily disabled. Only Vertex packages can be ordered right now.");
+  if(!chosen||!["vertex","license"].includes(chosen._supplier))throw new Error("এই প্যাকেজটি অর্ডার করা যাচ্ছে না।");
   const price=saleINR(chosen);if(price===null)throw new Error("A reliable price is unavailable for this package.");
-  const account=Object.values(values).join(" | ")||"No account details required";
+  const account=Object.values(values).join(" | ")||"Digital key delivery";
   const isVertex=chosen._supplier==="vertex";
-  const payload=isVertex
-   ? {product_key:"vertex:"+String(chosen._vertexProductId||"137"),product_name:p.name,package_name:String(chosen.label||chosen.name||"Package"),amount:price,account_label:Object.keys(values).join(" / ")||"IMO Number",account_id:account,country:country,vertex_product_id:String(chosen._vertexProductId||"137"),vertex_variation_id:String(chosen.variation_id||chosen.id||""),vertex_checkout_fields:values}
-   : {product_key:"jubaly:"+String(p.id),product_name:p.name,package_name:String(chosen.label||chosen.name||"Package"),amount:price,account_label:Object.keys(values).join(" / ")||"No account details",account_id:account,country:country,jubaly_product_id:String(p.id),jubaly_variation_id:String(chosen.sku||chosen.variation_id||chosen.id||""),jubaly_checkout_fields:values};
+  const isLicense=chosen._supplier==="license";
+  const payload=isLicense
+   ? {product_key:"license:"+String(chosen.id),product_name:p.name,package_name:String(chosen.label||chosen.name||"License"),amount:price,account_label:Object.keys(values).join(" / ")||"License Key",account_id:account,country:country,license_product_id:String(chosen.id),license_quantity:1,license_api_version:chosen.supports_v2?"V2":"V1",license_android_id:values.android_id||""}
+   : {product_key:"vertex:"+String(chosen._vertexProductId||"137"),product_name:p.name,package_name:String(chosen.label||chosen.name||"Package"),amount:price,account_label:Object.keys(values).join(" / ")||"IMO Number",account_id:account,country:country,vertex_product_id:String(chosen._vertexProductId||"137"),vertex_variation_id:String(chosen.variation_id||chosen.id||""),vertex_checkout_fields:values};
   if(paymentMethod)payload.payment_method=paymentMethod;
   if(paymentMethod==="wallet"&&requestId)payload.wallet_request_id=requestId;
   if(manual){payload.manual_sender_number=manual.sender;payload.manual_transaction_id=manual.transaction;}
@@ -1187,6 +1225,7 @@ document.addEventListener("click",event=>{
 
 draw();
 loadJubalyCatalog();
+loadLicenseCatalog();
 </script>
 <script type="module" src="./customer-nav-auth.js?v=1"></script>
 </body>
