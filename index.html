@@ -899,7 +899,7 @@ function renderJubalyDetail(){
  const variations=(Array.isArray(p.variations)?p.variations:[]).filter(v=>v&&(v._supplier==="vertex"||v._supplier==="license"));
  const hasVariationPackages=String(p.type||"").toLowerCase()==="variable"&&variations.length>0;
  if(!hasVariationPackages&&(unavailableStock(p)||p.purchasable===false||p.api_orderable===false)){
-  document.getElementById("detailContent").innerHTML='<div class="detail-panel"><h2>Currently unavailable / আপাতত অর্ডার বন্ধ</h2><p>This product cannot currently be ordered through Jubaly. / এই প্রোডাক্টটি এখন অর্ডার করা যাচ্ছে না।</p></div>';return;
+  document.getElementById("detailContent").innerHTML='<div class="detail-panel"><h2>Currently unavailable / আপাতত অর্ডার বন্ধ</h2><p>This product is temporarily unavailable from the supplier. / এই পণ্যটি সরবরাহকারীর কাছে আপাতত পাওয়া যাচ্ছে না।</p></div>';return;
  }
  let fields=Array.isArray(p.required_fields)&&p.required_fields.length?p.required_fields:Array.isArray(p.checkout_fields)?p.checkout_fields:[];let chosen=jubalyChosen&&(jubalyChosen._supplier==="vertex"||jubalyChosen._supplier==="license")?jubalyChosen:null;jubalyChosen=chosen;
  document.getElementById("detailContent").innerHTML=
