@@ -17,6 +17,7 @@
    const order=d.order_status==="completed"?"Completed":d.order_status==="pending"?"Pending — processing after payment verification":d.order_status;
    const isJubaly=Boolean(d.jubaly_order_id||d.jubaly_order_status);
    const isVertex=Boolean(d.vertex_order_id||d.vertex_order_status);
+   const isLicense=Boolean(d.license_generation_status||d.license_product_id);
    const isSupplier=isJubaly||isVertex;
    const rawSupplier=String(isJubaly?d.jubaly_order_status:d.vertex_order_status||"").toLowerCase();
    const supplierId=isJubaly?d.jubaly_order_id:d.vertex_order_id;
@@ -31,7 +32,15 @@
     : "Automatic delivery starts only after payment is verified.";
    const supplierError=supplierErrorText?"<p class='muted'>Support detail: "+safe(supplierErrorText)+"</p>":"";
    const supplierBox=isSupplier?"<div class='status'>"+(isJubaly?"Jubaly":"Legacy supplier")+" delivery: <b>"+safe(supplierLabel)+"</b><p class='muted'>"+supplierDetail+"</p>"+supplierError+"</div>":"";
-   el.innerHTML="<p><b>Order ID: #"+d.id+"</b></p><p>Product: "+safe(d.product_name)+"</p><p>Package: "+safe(d.package_name)+"</p><p>Amount: ₹"+amount+"</p><div class='status'>Payment: <b>"+safe(payment)+"</b></div><div class='status'>Order: <b>"+safe(order)+"</b></div>"+supplierBox+"<p class='muted'>Created: "+date+"</p><p class='muted'>Payment and delivery are confirmed by WS TOP UP after verification.</p>";
+   const licenseKeys=Array.isArray(d.license_keys)?d.license_keys:[];
+   const licenseStatus=String(d.license_generation_status||"").toLowerCase();
+   const licenseBox=isLicense
+    ? "<div class='status'>License delivery: <b>"+(licenseStatus==="completed"?"Key generated":licenseStatus==="submission_failed"?"Needs support":licenseStatus==="submitting"?"Generating your key…":"Waiting for confirmed payment")+"</b>"+
+      (licenseKeys.length?"<p>Your license key"+(licenseKeys.length>1?"s":"")+":</p>"+licenseKeys.map((k,i)=>"<p><b>Key "+(i+1)+":</b> <code>"+safe(k)+"</code></p>").join(""):"")+
+      (licenseStatus==="submission_failed"?"<p class='muted'>Payment is recorded. Please contact WS TOP UP support; do not pay again.</p>":"")+
+      "</div>"
+    : "";
+   el.innerHTML="<p><b>Order ID: #"+d.id+"</b></p><p>Product: "+safe(d.product_name)+"</p><p>Package: "+safe(d.package_name)+"</p><p>Amount: ₹"+amount+"</p><div class='status'>Payment: <b>"+safe(payment)+"</b></div><div class='status'>Order: <b>"+safe(order)+"</b></div>"+supplierBox+licenseBox+"<p class='muted'>Created: "+date+"</p><p class='muted'>Payment and delivery are confirmed by WS TOP UP after verification.</p>";
    updated.textContent="Last checked: "+new Date().toLocaleTimeString();
   }catch(e){el.textContent=e.message||"Unable to load order.";}
   finally{refresh.disabled=false;refresh.textContent="Refresh status";}
