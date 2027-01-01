@@ -506,13 +506,21 @@ function makeLicenseCard(p){
 function openLicenseProduct(id){
  const group=licenseProducts.find(x=>String(x.id)===String(id));if(!group)return;
  jubalyOpenedProductId="license:"+String(id);jubalyDisplayImage=group.image||"";jubalyChosen=null;current=null;licenseQuantity=1;
- jubalyCurrent={id:String(id),name:group.name+(group.devices?.length?" · "+group.devices.join(" / "):""),image:group.image||"",type:"variable",purchasable:true,api_orderable:true,in_stock:true,required_fields:[],variations:(group.products||[]).map(v=>({
-  id:String(v.id),sku:String(v.id),label:String(v.name||"License"),name:String(v.name||"License"),
-  customer_price_inr:Number(v.price_inr),license_unit_price_inr:Number(v.price_inr),in_stock:v.in_stock===true,enabled:v.in_stock===true,
-  purchasable:v.in_stock===true,stock_status:v.product_status==="Online"?"instock":"outofstock",
-  stock_quantity:v.stock_count,requires_android_id:v.requires_android_id===true,
-  supports_v1:v.supports_v1===true,supports_v2:v.supports_v2===true,_supplier:"license"
- }))};
+ jubalyCurrent={id:String(id),name:group.name+(group.devices?.length?" · "+group.devices.join(" / "):""),image:group.image||"",type:"variable",purchasable:true,api_orderable:true,in_stock:true,required_fields:[],variations:(group.products||[]).map(v=>{
+  const status=String(v.product_status||v.status||"").trim().toLowerCase();
+  const stockRaw=v.stock_count??v.stock_quantity??v.stock;
+  const stock=stockRaw===null||stockRaw===undefined||stockRaw===""?null:Number(stockRaw);
+  const hasPrice=Number.isFinite(Number(v.price_inr))&&Number(v.price_inr)>0;
+  const available=!["offline","out of stock","outofstock","disabled","inactive","unavailable"].includes(status)&&
+    !(stock!==null&&Number.isFinite(stock)&&stock<=0);
+  return {
+   id:String(v.id),sku:String(v.id),label:String(v.name||"License"),name:String(v.name||"License"),
+   customer_price_inr:hasPrice?Number(v.price_inr):null,license_unit_price_inr:hasPrice?Number(v.price_inr):null,
+   in_stock:available,enabled:available,purchasable:available,stock_status:available?"instock":"outofstock",
+   stock_quantity:stockRaw,requires_android_id:v.requires_android_id===true,
+   supports_v1:v.supports_v1===true,supports_v2:v.supports_v2===true,_supplier:"license"
+  };
+ })};
  catalogView.classList.add("hidden");document.getElementById("hero").classList.add("hidden");detailView.classList.remove("hidden");
  renderJubalyDetail();window.scrollTo(0,0);
 }
