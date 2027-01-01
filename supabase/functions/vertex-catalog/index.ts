@@ -43,9 +43,10 @@ async function vertexJson(path: string) {
 function adaptProductPricing(data: any) {
   const product = data?.data?.product ?? data?.product;
   if (!product || !Array.isArray(product.variations)) return data;
-  // IMO and Chamet use exactly 5% retail margin. Keep supplier USDT values intact;
-  // never treat the catalog's usdt_rate as an INR exchange rate.
-  if (["137", "138"].includes(String(product.id))) {
+  // Convert Vertex USDT reseller cost to INR using the current site rate.
+  // Retail margins: IMO 4%, Chamet 5%, other selected Vertex products 10%.
+  // Never treat the catalog's usdt_rate as an INR exchange rate.
+  if (["137", "120", "121", "138", "134"].includes(String(product.id))) {
     for (const variation of product.variations) {
       const cost = Number(variation.reseller_price_usdt ?? variation.reseller_price);
       if (!Number.isFinite(cost) || cost <= 0) {
@@ -54,7 +55,9 @@ function adaptProductPricing(data: any) {
         continue;
       }
       variation.supplier_cost_inr = Math.round(cost * 104 * 100) / 100;
-      variation.customer_price_inr = Math.ceil(cost * 104 * 1.05);
+      const id = String(product.id);
+      const margin = id === "137" ? 1.04 : id === "138" ? 1.05 : 1.10;
+      variation.customer_price_inr = Math.ceil(cost * 104 * margin);
       variation.supplier_key = "vertex";
     }
   }
