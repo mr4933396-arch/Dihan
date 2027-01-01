@@ -417,7 +417,7 @@ async function submitVertexOrder(order: any) {
   try {
     const productId = Number(order.vertex_product_id);
     const variationIdText = String(order.vertex_variation_id);
-    if (![137, 138].includes(productId) || !/^[0-9]+$/.test(variationIdText))
+    if (![137, 120, 121, 138, 134].includes(productId) || !/^[0-9]+$/.test(variationIdText))
       throw new Error("Vertex product or variation ID is not a valid documented numeric ID");
 
     const detail = await vertexRequest("GET", "/api/v1/reseller/products/" + encodeURIComponent(String(productId)));
@@ -433,8 +433,9 @@ async function submitVertexOrder(order: any) {
     if (!Number.isFinite(supplierCost) || supplierCost <= 0)
       throw new Error("Vertex reseller price could not be verified");
 
-    // User-approved conversion: 1 USDT = ₹104. IMO and Chamet use a 5% margin.
-    const minimumRetailInr = Math.ceil(supplierCost * 104 * 1.05);
+    // User-approved conversion: 1 USDT = ₹104. Retail margins: IMO 4%, Chamet 5%, others 10%.
+    const margin = productId === 137 ? 1.04 : productId === 138 ? 1.05 : 1.10;
+    const minimumRetailInr = Math.ceil(supplierCost * 104 * margin);
     const paidInr = Number(order.amount_paise) / 100;
     if (!Number.isFinite(paidInr) || paidInr < minimumRetailInr)
       throw new Error("Paid amount is below current Vertex cost plus 5% margin; supplier order paused");
