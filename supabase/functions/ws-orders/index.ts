@@ -79,8 +79,10 @@ async function famGatewayRequest(path: string, init: RequestInit = {}) {
   let data: any = {};
   try { data = raw ? JSON.parse(raw) : {}; } catch { throw new Error("FamGateway returned an invalid response"); }
   if (!res.ok) {
-    console.error("FamGateway request failed", res.status, data?.status || "unknown");
-    throw new Error("FamGateway could not process the payment request (HTTP " + res.status + ")");
+    const providerMessage = String(data?.message || data?.error?.message || data?.error || data?.details || data?.status || "No error message returned").slice(0, 240);
+    const providerCode = String(data?.code || data?.error_code || data?.error?.code || "").slice(0, 80);
+    console.error("FamGateway request failed", res.status, JSON.stringify({ providerCode, providerMessage }));
+    throw new Error("FamGateway rejected the request (HTTP " + res.status + "). " + providerMessage);
   }
   return data;
 }
