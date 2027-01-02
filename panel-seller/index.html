@@ -32,7 +32,16 @@ const API="https://panel-seller-api.onrender.com";let groups=[];let selected=nul
 const el=id=>document.getElementById(id),catalog=el("catalog"),search=el("search");
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function initials(s){return String(s||"PS").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase();}
-function groupImage(g){return g.logo_url||g.image_url||g.icon_url||g.logo||g.image||g.icon||"";}function productImage(p,g){return p.logo_url||p.image_url||p.icon_url||p.logo||p.image||p.icon||groupImage(g)||"";}
+const REFERENCE_LOGOS = {
+"DELTA MODZ":"https://panelsell.store/uploads/media/241/01M7Q437E92EJ438CG86K9V39D.png",
+"X CHEATS NON ROOT":"https://panelsell.store/uploads/media/251/01M9D7PN5JDKDDJ3E0XJXA6M59.png",
+"DRIP WIRE EXTERNAL":"https://panelsell.store/uploads/media/203/01M1S8RJ1CTP1MQHG8AA5QYEJA.jpg",
+"DRIP APK MOD-NON ROOT":"https://panelsell.store/uploads/media/93/01KJF58QS0CV0PJ8VKT9PVKNKR.jpg",
+"REZZX MOD ANDROID-IOS":"https://panelsell.store/uploads/media/238/01M6RJZKDBDPS38TQRWAQEBQEM.png",
+"ZYTRON PRO - ROOT":"https://panelsell.store/uploads/media/186/01KXX1ZSRSBGMWWHGP6TNFZEEQ.jpg",
+"ANGRY MOOD":"https://panelsell.store/uploads/media/149/01KSFN3M3R5TYV3Q3D5CPT1MCP.png"
+};
+function groupImage(g){return g.logo_url||g.image_url||g.icon_url||g.logo||g.image||g.icon||REFERENCE_LOGOS[String(g.group_name||"").trim().toUpperCase()]||"";}function productImage(p,g){return p.logo_url||p.image_url||p.icon_url||p.logo||p.image||p.icon||groupImage(g)||"";}
 function visibleGroups(){const q=search.value.trim().toLowerCase();return groups.filter(g=>(activeFilter==="all"||String(g.category||g.group_name).toLowerCase().includes(activeFilter))&&(!q||String(g.group_name).toLowerCase().includes(q)||(g.products||[]).some(p=>String(p.name).toLowerCase().includes(q))));}
 function drawFilters(){const names=[...new Set(groups.map(g=>String(g.category||"").trim()).filter(Boolean))];el("filters").innerHTML='<button class="chip '+(activeFilter==="all"?"active":"")+'" data-filter="all">ALL</button>'+names.map(n=>'<button class="chip '+(activeFilter===n.toLowerCase()?"active":"")+'" data-filter="'+esc(n.toLowerCase())+'">'+esc(n)+'</button>').join("");el("filters").querySelectorAll("button").forEach(b=>b.onclick=()=>{activeFilter=b.dataset.filter;selected=null;drawFilters();render();});}
 function render(){const q=search.value.trim().toLowerCase();el("back").hidden=!selected;if(selected){const g=groups.find(x=>String(x.group_name)===selected);el("heading").textContent=g?g.group_name:"প্যাকেজ";const ps=(g?.products||[]).filter(p=>!q||String(p.name).toLowerCase().includes(q));el("count").textContent=ps.length+"টি প্যাকেজ";catalog.className="packages";catalog.innerHTML=ps.length?ps.map(p=>{const src=productImage(p,g);return '<article class="package"><div class="package-head"><span class="package-logo">'+(src?'<img src="'+esc(src)+'" alt="'+esc(p.name)+' লোগো" onerror="this.remove()">':esc(initials(g.group_name)))+'</span><h3>'+esc(p.name)+'</h3></div><div class="package-foot"><div><div class="price">'+(p.price==null?"মূল্য নেই":esc(p.price))+'</div><div class="'+(p.in_stock?"stock":"stock out")+'">'+(p.in_stock?"স্টক আছে":"স্টক নেই")+(p.stock_count!=null?" · "+esc(p.stock_count):"")+'</div></div><button class="buy" type="button" disabled>শীঘ্রই আসছে</button></div></article>';}).join(""):'<div class="empty">এই প্যানেলে মিলে এমন প্যাকেজ নেই।</div>';return;}
