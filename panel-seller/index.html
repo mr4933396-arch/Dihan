@@ -39,7 +39,8 @@ const REFERENCE_LOGOS = {
 "DRIP APK MOD-NON ROOT":"https://panelsell.store/uploads/media/93/01KJF58QS0CV0PJ8VKT9PVKNKR.jpg",
 "REZZX MOD ANDROID-IOS":"https://panelsell.store/uploads/media/238/01M6RJZKDBDPS38TQRWAQEBQEM.png",
 "ZYTRON PRO - ROOT":"https://panelsell.store/uploads/media/186/01KXX1ZSRSBGMWWHGP6TNFZEEQ.jpg",
-"ANGRY MOOD":"https://panelsell.store/uploads/media/149/01KSFN3M3R5TYV3Q3D5CPT1MCP.png"
+"ANGRY MOOD":"https://panelsell.store/uploads/media/149/01KSFN3M3R5TYV3Q3D5CPT1MCP.png",
+"BR MODS - ROOT":"https://panelsell.store/uploads/media/157/01KSFNDXTRFJD0C9EDG7954NKT.jpg"
 };
 function groupImage(g){return g.logo_url||g.image_url||g.icon_url||g.logo||g.image||g.icon||REFERENCE_LOGOS[String(g.group_name||"").trim().toUpperCase()]||"";}function productImage(p,g){return p.logo_url||p.image_url||p.icon_url||p.logo||p.image||p.icon||groupImage(g)||"";}
 function visibleGroups(){const q=search.value.trim().toLowerCase();return groups.filter(g=>(activeFilter==="all"||String(g.category||g.group_name).toLowerCase().includes(activeFilter))&&(!q||String(g.group_name).toLowerCase().includes(q)||(g.products||[]).some(p=>String(p.name).toLowerCase().includes(q))));}
