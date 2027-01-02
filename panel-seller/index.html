@@ -132,5 +132,24 @@ async function buyPackage(productId){
  finally{if(btn){btn.disabled=false;btn.textContent="অর্ডার করুন";}}
 }
 
-loadRates();load();
+
+async function checkReturnedOrder(){
+ const orderId=new URLSearchParams(location.search).get("order_id"); if(!orderId)return;
+ el("catalog").innerHTML='<div class="empty">পেমেন্ট যাচাই হচ্ছে… দয়া করে অপেক্ষা করুন।</div>';
+ el("heading").textContent="অর্ডারের অবস্থা";
+ for(let attempt=0;attempt<60;attempt++){
+  try{
+   const r=await fetch(API+"/api/orders/"+encodeURIComponent(orderId)+"/status");
+   const d=await r.json();
+   if(d.payment_status==="success"&&d.fulfillment_status==="completed"){
+    const keys=d.supplier_response?.data?.keys||[];
+    el("catalog").innerHTML='<div class="empty">পেমেন্ট সফল!<br>প্যাকেজ তৈরি হয়েছে।<br><br>'+esc(keys.length?keys.join(" · "):"অর্ডার সম্পন্ন")+'</div>';return;
+   }
+   if(d.payment_status==="success"&&d.fulfillment_status==="failed"){el("catalog").innerHTML='<div class="empty">পেমেন্ট সফল, কিন্তু প্যাকেজ তৈরিতে সমস্যা হয়েছে। সাপোর্টে অর্ডার আইডি দিন: '+esc(orderId)+'</div>';return;}
+  }catch(e){}
+  await new Promise(resolve=>setTimeout(resolve,5000));
+ }
+ el("catalog").innerHTML='<div class="empty">পেমেন্ট এখনো নিশ্চিত হয়নি। অর্ডার আইডি: '+esc(orderId)+'<br>পরে পেজ রিফ্রেশ করে আবার দেখুন।</div>';
+}
+\nloadRates();load();checkReturnedOrder();
 </script></body></html>
