@@ -18,6 +18,38 @@ app.use(cors({ origin(origin, callback) {
 }}));
 app.use(express.json({ limit: "32kb" }));
 
+function supabaseConfig() {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return { url: url.replace(/\/$/, ""), key };
+}
+
+async function supabaseRequest(path, options = {}) {
+  const config = supabaseConfig();
+  if (!config) {
+    const err = new Error("Supabase server credentials are not configured.");
+    err.status = 503;
+    throw err;
+  }
+  const response = await fetch(new URL(path, config.url + "/"), {
+    ...options,
+    headers: {
+      apikey: config.key,
+      Authorization: `Bearer ${config.key}`,
+      Accept: "application/json",
+      ...(options.headers || {})
+    }
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const err = new Error("Supabase database request failed.");
+    err.status = 502;
+    throw err;
+  }
+  return body;
+}
+
 async function supplierGet(path) {
   const token = process.env.PANEL_API_KEY;
   if (!token) {
@@ -47,13 +79,25 @@ async function supplierGet(path) {
 
 app.get("/health", (_req, res) => res.json({ ok: true, service: "panel-seller-api" }));
 
+app.get("/api/db-health", async (_req, res) => {
+  try {
+    await supabaseRequest("rest/v1/orders?select=id&limit=1");
+    res.json({ ok: true, database: "connected" });
+  } catch (error) {
+    res.status(error.status || 503).json({
+      ok: false,
+      database: supabaseConfig() ? "unavailable" : "credentials_missing",
+      error: error.message
+    });
+  }
+});
+
 app.get("/api/catalog", async (_req, res) => {
   try {
     const response = await supplierGet("catalog.php");
     if (!response || typeof response !== "object") {
       return res.status(502).json({ error: "Invalid supplier catalog response." });
     }
-    // Supplier documentation wraps catalog fields inside response.data.
     const data = response.data && typeof response.data === "object" ? response.data : response;
     const groups = Array.isArray(data.groups) ? data.groups : [];
     res.json({
@@ -70,7 +114,6 @@ app.get("/api/catalog", async (_req, res) => {
         products: Array.isArray(group.products) ? group.products.map(product => ({
           id: product.id,
           name: product.name || "Unnamed package",
-          // Preserve supplier-provided package artwork so the storefront can render it.
           logo_url: product.logo_url || product.image_url || product.icon_url || product.logo || product.image || product.icon || "",
           image_url: product.image_url || product.logo_url || product.icon_url || product.image || product.logo || product.icon || "",
           icon_url: product.icon_url || product.logo_url || product.image_url || product.icon || product.logo || product.image || "",
@@ -89,6 +132,6 @@ app.get("/api/catalog", async (_req, res) => {
   }
 });
 
-// Deliberately no public generate, balance, or reset routes: they can spend supplier funds or alter licenses.
+// No public supplier generate, balance, or reset routes until the supplier purchase API is verified.
 app.use((err, _req, res, _next) => res.status(500).json({ error: "Server request failed." }));
 app.listen(PORT, "0.0.0.0", () => console.log(`PANEL SELLER API listening on ${PORT}`));
