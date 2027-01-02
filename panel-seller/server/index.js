@@ -70,6 +70,10 @@ app.get("/api/catalog", async (_req, res) => {
         products: Array.isArray(group.products) ? group.products.map(product => ({
           id: product.id,
           name: product.name || "Unnamed package",
+          // Preserve supplier-provided package artwork so the storefront can render it.
+          logo_url: product.logo_url || product.image_url || product.icon_url || product.logo || product.image || product.icon || "",
+          image_url: product.image_url || product.logo_url || product.icon_url || product.image || product.logo || product.icon || "",
+          icon_url: product.icon_url || product.logo_url || product.image_url || product.icon || product.logo || product.image || "",
           price: product.price ?? null,
           in_stock: product.in_stock ?? false,
           stock_count: product.stock_count ?? 0,
