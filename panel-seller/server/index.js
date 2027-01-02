@@ -241,7 +241,7 @@ app.post("/api/orders", async (req, res) => {
     try {
       payment = await famRequest("create-order.php", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: amountInr, customer_name: String(customer_name).trim(), customer_email: String(customer_email).trim(), customer_phone: String(customer_phone), redirect_url: "https://panel-seller.onrender.com" })
+        body: JSON.stringify({ amount: amountInr, customer_name: String(customer_name).trim(), customer_email: String(customer_email).trim(), customer_phone: String(customer_phone), redirect_url: "https://panel-seller.onrender.com/?order_id=" + encodeURIComponent(id) })
       });
       if (payment?.status !== "success" || !payment?.data?.order_id || !payment?.data?.checkout_url) throw new Error(payment?.message || "FamGateway did not return a checkout URL.");
     } catch (e) {
