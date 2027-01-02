@@ -35,8 +35,8 @@ async function supplierGet(path) {
     });
     const body = await response.json().catch(() => null);
     if (!response.ok) {
-      const err = new Error(body?.message || body?.error || "Supplier API request failed.");
-      err.status = response.status === 401 || response.status === 403 ? 502 : 502;
+      const err = new Error(body?.message || body?.error?.message || body?.error || "Supplier API request failed.");
+      err.status = 502;
       throw err;
     }
     return body;
@@ -49,15 +49,19 @@ app.get("/health", (_req, res) => res.json({ ok: true, service: "panel-seller-ap
 
 app.get("/api/catalog", async (_req, res) => {
   try {
-    const data = await supplierGet("catalog.php");
-    if (!data || typeof data !== "object") return res.status(502).json({ error: "Invalid supplier catalog response." });
-    // Return only catalog fields required by the storefront. Never expose credentials.
+    const response = await supplierGet("catalog.php");
+    if (!response || typeof response !== "object") {
+      return res.status(502).json({ error: "Invalid supplier catalog response." });
+    }
+    // Supplier documentation wraps catalog fields inside response.data.
+    const data = response.data && typeof response.data === "object" ? response.data : response;
+    const groups = Array.isArray(data.groups) ? data.groups : [];
     res.json({
       summary: data.summary || {},
       filters: data.filters || {},
-      groups: Array.isArray(data.groups) ? data.groups.map(group => ({
-        group_name: group.group_name || "",
-        count: group.count ?? 0,
+      groups: groups.map(group => ({
+        group_name: group.group_name || "Unnamed group",
+        count: group.count ?? (Array.isArray(group.products) ? group.products.length : 0),
         applications: Array.isArray(group.applications) ? group.applications : [],
         devices: Array.isArray(group.devices) ? group.devices : [],
         status: group.status || {},
@@ -72,7 +76,7 @@ app.get("/api/catalog", async (_req, res) => {
           requires_android_id: product.requires_android_id ?? false,
           product_status: product.product_status || ""
         })) : []
-      })) : []
+      }))
     });
   } catch (error) {
     res.status(error.status || 502).json({ error: error.name === "AbortError" ? "Supplier API timed out." : error.message });
