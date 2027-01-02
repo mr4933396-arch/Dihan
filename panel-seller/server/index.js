@@ -61,6 +61,8 @@ app.get("/api/catalog", async (_req, res) => {
       filters: data.filters || {},
       groups: groups.map(group => ({
         group_name: group.group_name || "Unnamed group",
+        category: group.category || group.category_name || "",
+        logo_url: group.logo_url || group.image_url || group.icon_url || group.logo || group.image || group.icon || "",
         count: group.count ?? (Array.isArray(group.products) ? group.products.length : 0),
         applications: Array.isArray(group.applications) ? group.applications : [],
         devices: Array.isArray(group.devices) ? group.devices : [],
