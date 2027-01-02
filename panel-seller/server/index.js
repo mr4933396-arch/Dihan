@@ -94,8 +94,11 @@ app.get("/api/db-health", async (_req, res) => {
 });
 
 app.get("/api/catalog", async (_req, res) => {
+  const startedAt = Date.now();
+  console.log("[catalog] request received");
   try {
     const response = await supplierGet("catalog.php");
+    console.log("[catalog] supplier response received", { ms: Date.now() - startedAt, hasData: !!response, keys: response && typeof response === "object" ? Object.keys(response) : [] });
     if (!response || typeof response !== "object") {
       return res.status(502).json({ error: "Invalid supplier catalog response." });
     }
@@ -129,6 +132,7 @@ app.get("/api/catalog", async (_req, res) => {
       }))
     });
   } catch (error) {
+    console.error("[catalog] failed", { ms: Date.now() - startedAt, name: error.name, message: error.message });
     res.status(error.status || 502).json({ error: error.name === "AbortError" ? "Supplier API timed out." : error.message });
   }
 });
